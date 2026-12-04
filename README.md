@@ -8,7 +8,8 @@
 
 - [ ] Организовать два сервиса на Rust: `bot` отвечает за взаимодействие с пользователем, `updater` — за получение результатов. Согласовать границы модулей так, чтобы правила регистрации, подписок и обновления можно было использовать с другими мессенджерами и провайдерами.
 - [x] Описать начальную схему PostgreSQL в `sql/migrations/` с датой регистрации, очищаемыми полями профиля, подписками по предметам и историей по типу экзамена и году получения результата.
-- [x] Добавить сервис PostgreSQL в `compose.yml` на образе `postgres:18-alpine`. Для запуска скопируйте [.env.example](.env.example) в `.env`, задайте `POSTGRES_PASSWORD` и выполните `docker compose up -d postgres`.
+- [x] Добавить сервис PostgreSQL в `deploy/compose.yml` на образе `postgres:18-alpine`. Для запуска скопируйте [config/postgres.env.example](config/postgres.env.example) в `config/postgres.env` и [config/bot.env.example](config/bot.env.example) в `config/bot.env`, задайте `POSTGRES_PASSWORD` в `config/postgres.env` и выполните `docker compose -f deploy/compose.yml --env-file config/postgres.env --env-file config/bot.env up -d postgres`.
+- [x] Запускать бота отдельно командой `docker compose -f deploy/compose.yml --env-file config/postgres.env --env-file config/bot.env up --build -d bot`. Для запуска обоих сервисов укажите `bot updater`. Оба сервиса ожидают готовности PostgreSQL. До подключения Telegram и НИМРО процессы завершаются после миграций.
 - [x] Применять встроенные миграции при запуске обоих сервисов. Задайте `DATABASE_URL` для подключения к PostgreSQL с правами на изменение схемы. Команда `--version` работает без подключения.
 - [x] Сохранять шаг регистрации, принятое поле, подписки и исходящий ответ через PostgreSQL одной транзакцией с защитой от повторных событий.
 - [ ] Реализовать репозитории PostgreSQL и подключить их к сервисам.

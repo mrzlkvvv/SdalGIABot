@@ -1,0 +1,44 @@
+name: sdalgiabot
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Задайте POSTGRES_USER}
+      POSTGRES_DB: ${POSTGRES_DB:?Задайте POSTGRES_DB}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  bot:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: bot
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: ../config/bot.env
+    networks: [default, xray-net]
+
+  updater:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: updater
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Задайте DATABASE_URL}
+
+networks:
+  xray-net:
+    external: true
+
+volumes:
+  postgres_data:

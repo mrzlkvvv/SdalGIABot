@@ -25,3 +25,6 @@ rustc-ice-*.txt
 
 # Local configuration
 /.env
+/config/.env
+/config/bot.env
+/config/postgres.env

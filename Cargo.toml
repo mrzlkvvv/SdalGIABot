@@ -3,4 +3,16 @@ name = "SdalGIABot"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+name = "sdal_gia_bot"
+path = "src/core/lib.rs"
+
+[[bin]]
+name = "bot"
+path = "src/services/bot/main.rs"
+
+[[bin]]
+name = "updater"
+path = "src/services/updater/main.rs"
+
 [dependencies]

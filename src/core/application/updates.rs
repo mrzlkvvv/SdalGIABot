@@ -1,9 +1,13 @@
+use std::time::SystemTime;
+
 use super::AccountId;
 use crate::domain::{Exam, results::ExamResult};
 
 /// The job ID binds this lookup to a specific subscription incarnation.
 pub struct Check {
     pub job_id: u128,
+    /// Unique to this lease, including when a worker reclaims the same job.
+    pub claim_id: u128,
     pub account: AccountId,
     pub exam: Exam,
     pub subject: String,
@@ -11,7 +15,8 @@ pub struct Check {
 
 pub struct Observation {
     pub result: ExamResult,
-    /// Calendar year at receipt of the provider response, retained across retries.
+    pub received_at: SystemTime,
+    /// Regional calendar year at receipt of the provider response, retained across retries.
     pub received_year: i32,
 }
 
@@ -31,6 +36,7 @@ pub enum CheckOutcome {
 
 pub trait ResultStore {
     type Error;
+    /// Lock the job and return Obsolete for an expired or superseded claim.
     /// Guard the job, account and live subscription in the same transaction as
     /// the year/program check, result upsert, conditional removal and outbox insert.
     fn record(

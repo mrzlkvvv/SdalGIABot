@@ -16,3 +16,5 @@ name = "updater"
 path = "src/services/updater/main.rs"
 
 [dependencies]
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "migrate", "macros"] }
+tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread"] }

@@ -18,18 +18,20 @@ pub trait RegistrationStore {
         account: AccountId,
         event: &str,
         answer: &Answer<'_>,
-        transition: impl FnOnce(Step) -> Handling,
-    ) -> Result<Handling, Self::Error>;
+        transition: impl FnOnce(Step) -> Handling + Send,
+    ) -> impl Future<Output = Result<Handling, Self::Error>> + Send;
 }
 
-pub fn register<S: RegistrationStore>(
+pub async fn register<S: RegistrationStore>(
     store: &mut S,
     account: AccountId,
     event: &str,
     answer: &Answer<'_>,
 ) -> Result<Handling, S::Error> {
-    store.apply_once(account, event, answer, |step| match step.advance(answer) {
-        Some(next) => Handling::Applied(next),
-        None => Handling::Invalid(step),
-    })
+    store
+        .apply_once(account, event, answer, |step| match step.advance(answer) {
+            Some(next) => Handling::Applied(next),
+            None => Handling::Invalid(step),
+        })
+        .await
 }

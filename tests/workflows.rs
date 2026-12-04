@@ -32,12 +32,12 @@ struct Registration {
 
 impl RegistrationStore for Registration {
     type Error = ();
-    fn apply_once(
+    async fn apply_once(
         &mut self,
         _: AccountId,
         event: &str,
         _: &Answer<'_>,
-        transition: impl FnOnce(Step) -> Handling,
+        transition: impl FnOnce(Step) -> Handling + Send,
     ) -> Result<Handling, ()> {
         if self.processed.iter().any(|id| id == event) {
             return Ok(Handling::Duplicate);
@@ -51,19 +51,19 @@ impl RegistrationStore for Registration {
     }
 }
 
-#[test]
-fn replay_cannot_advance_a_second_field() {
+#[tokio::test]
+async fn replay_cannot_advance_a_second_field() {
     let mut store = Registration {
         step: Step::LastName(Program::GradeNine),
         processed: vec![],
     };
     let input = Answer::Text("Тест");
     assert_eq!(
-        register(&mut store, AccountId(1), "a", &input),
+        register(&mut store, AccountId(1), "a", &input).await,
         Ok(Handling::Applied(Step::FirstName(Program::GradeNine)))
     );
     assert_eq!(
-        register(&mut store, AccountId(1), "a", &input),
+        register(&mut store, AccountId(1), "a", &input).await,
         Ok(Handling::Duplicate)
     );
     assert_eq!(store.step, Step::FirstName(Program::GradeNine));
@@ -133,6 +133,11 @@ impl ResultStore for Store {
         if self.account != Some(check.account) {
             return Ok(CheckOutcome::Obsolete);
         }
+        assert_eq!(check.claim_id, 2);
+        assert_eq!(
+            observation.received_at,
+            SystemTime::UNIX_EPOCH + Duration::from_secs(RECEIPT_UNIX_SECONDS)
+        );
         assert_eq!(observation.received_year, 2026);
         assert!(remove);
         self.results += 1;
@@ -147,6 +152,8 @@ impl Messenger for FakeMessenger {
         std::mem::replace(&mut self.0, Ok(()))
     }
 }
+const RECEIPT_UNIX_SECONDS: u64 = 1_767_225_600; // 2026-01-01 UTC
+
 struct FakeProvider;
 impl Provider for FakeProvider {
     type Error = ();
@@ -156,6 +163,7 @@ impl Provider for FakeProvider {
                 points: 15,
                 grade: OgeGrade::Three,
             },
+            received_at: SystemTime::UNIX_EPOCH + Duration::from_secs(RECEIPT_UNIX_SECONDS),
             received_year: 2026,
         }))
     }
@@ -171,6 +179,7 @@ fn blocked_recipient_is_deleted_and_late_result_is_obsolete() {
     };
     let check = Check {
         job_id: 1,
+        claim_id: 2,
         account,
         exam: Exam::Oge,
         subject: "math".into(),

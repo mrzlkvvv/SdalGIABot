@@ -1,0 +1,10 @@
+DROP VIEW nimro_ready_subscriptions, nimro_ready_users;
+DROP TABLE account_deletion_totals, result_notifications;
+DROP TABLE outbox;
+DROP TABLE result_jobs;
+DROP TABLE results;
+DROP TABLE annual_programs;
+DROP TABLE subscriptions;
+DROP TABLE inbound_events;
+DROP TABLE registrations;
+DROP TABLE users;

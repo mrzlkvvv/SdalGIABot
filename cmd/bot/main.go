@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
+	"os"
+	"time"
+
 	"github.com/mrzlkvvv/SdalGIABot/internal/logging"
 	"github.com/mrzlkvvv/SdalGIABot/internal/service"
-	"os"
 )
 
 func main() {
@@ -22,7 +26,13 @@ func main() {
 		}
 		return
 	}
-	// TODO: open sqlx store, apply migrations and supervise Telegram polling and outbox delivery.
-	logger.Error("Telegram polling and outbox delivery not implemented")
-	os.Exit(1)
+	if err := service.Run(20*time.Second, run); err != nil {
+		logger.Error("bot stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(_, _ context.Context) error {
+	// TODO: Открыть хранилище, применить миграции и запустить Telegram polling и доставку outbox.
+	return errors.New("polling for Telegram and outbox delivery not implemented")
 }

@@ -79,6 +79,26 @@ type Result struct {
 	Passed                   *bool
 }
 
+func (r Result) ValidPayload() bool {
+	validGrade := r.Grade != nil && *r.Grade >= 2 && *r.Grade <= 5
+	switch r.Exam {
+	case OGE:
+		return r.Score != nil && validGrade && r.Passed == nil
+	case EGE:
+		if r.Passed != nil || (r.Score != nil && *r.Score > 100) {
+			return false
+		}
+		if r.Subject == "math_base" {
+			return validGrade
+		}
+		return r.Score != nil && r.Grade == nil
+	case Interview, Essay:
+		return r.Score != nil && r.Grade == nil && r.Passed != nil
+	default:
+		return false
+	}
+}
+
 type Report struct {
 	ReceivedAt time.Time
 	Results    []Result

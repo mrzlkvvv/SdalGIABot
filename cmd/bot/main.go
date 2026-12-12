@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mrzlkvvv/SdalGIABot/internal/logging"
+	"github.com/mrzlkvvv/SdalGIABot/internal/postgres"
 	"github.com/mrzlkvvv/SdalGIABot/internal/service"
 )
 
@@ -32,7 +33,19 @@ func main() {
 	}
 }
 
-func run(_, _ context.Context) error {
-	// TODO: Открыть хранилище, применить миграции и запустить Telegram polling и доставку outbox.
+func run(intake, _ context.Context) error {
+	dsn := os.Getenv("DATABASE_DSN")
+	if dsn == "" {
+		return errors.New("DATABASE_DSN is required")
+	}
+	store, err := postgres.Open(intake, dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = store.DB.Close() }()
+	if err := store.Migrate(intake, os.DirFS(postgres.MigrationsDir)); err != nil {
+		return err
+	}
+	// TODO: Запустить Telegram polling и доставку outbox.
 	return errors.New("polling for Telegram and outbox delivery not implemented")
 }

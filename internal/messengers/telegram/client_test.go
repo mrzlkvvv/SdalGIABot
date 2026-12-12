@@ -146,7 +146,7 @@ func readSOCKSTarget(conn net.Conn) string {
 }
 
 func TestMainKeyboard(t *testing.T) {
-	_, markup := render(app.Message{MainMenu: true})
+	_, markup := renderFor(app.Message{MainMenu: true}, false)
 	keyboard, ok := markup.(*models.ReplyKeyboardMarkup)
 	if !ok || !keyboard.IsPersistent || len(keyboard.Keyboard) != 1 || len(keyboard.Keyboard[0]) != 3 {
 		t.Fatal(markup)
@@ -164,7 +164,7 @@ func TestMainKeyboard(t *testing.T) {
 }
 
 func TestDeletionKeyboard(t *testing.T) {
-	_, markup := render(app.Message{RemoveKeyboard: true})
+	_, markup := renderFor(app.Message{RemoveKeyboard: true}, false)
 	if remove, ok := markup.(*models.ReplyKeyboardRemove); !ok || !remove.RemoveKeyboard {
 		t.Fatal(markup)
 	}
@@ -180,7 +180,7 @@ func TestEditButtons(t *testing.T) {
 		{"profile", "", "Назад"}, {"fields_back", "", "Назад"}, {"field_back", "region", "Назад"},
 	} {
 		action := app.Action{Name: tc.name, Value: tc.value, MenuID: "01234567-89ab-cdef-0123-456789abcdef"}
-		_, markup := render(app.Message{Actions: []app.Action{action}})
+		_, markup := renderFor(app.Message{Actions: []app.Action{action}}, false)
 		keyboard, ok := markup.(*models.InlineKeyboardMarkup)
 		if !ok || len(keyboard.InlineKeyboard) != 1 {
 			t.Fatal(markup)
@@ -195,6 +195,59 @@ func TestEditButtons(t *testing.T) {
 		e, ok := decode(models.Update{CallbackQuery: q})
 		if !ok || e.Action != action {
 			t.Fatal(e)
+		}
+	}
+}
+
+func TestAdminKeyboardAndCallbacks(t *testing.T) {
+	_, markup := renderFor(app.Message{MainMenu: true}, true)
+	keyboard := markup.(*models.ReplyKeyboardMarkup).Keyboard
+	if len(keyboard) != 2 || keyboard[1][0].Text != statsButton {
+		t.Fatal(keyboard)
+	}
+	m := &models.Message{Chat: models.Chat{ID: 5, Type: models.ChatTypePrivate}, Text: statsButton}
+	if e, ok := decode(models.Update{Message: m}); !ok || e.Action.Name != app.Statistics {
+		t.Fatal(e)
+	}
+	for _, admin := range []bool{false, true} {
+		_, start := renderFor(app.Message{Actions: []app.Action{{Name: "grade", Value: "9"}}}, admin)
+		rows := start.(*models.InlineKeyboardMarkup).InlineKeyboard
+		if (rows[len(rows)-1][0].Text == statsButton) != admin {
+			t.Fatal(rows)
+		}
+	}
+	for _, a := range []app.Action{
+		{Name: app.Statistics, Value: "2025", MenuID: "prev"},
+		{Name: app.RequestCleanup, Value: "2025", MenuID: "12"},
+		{Name: app.ConfirmCleanup, Value: "2025", MenuID: "01234567-89ab-cdef-0123-456789abcdef"},
+		{Name: app.CancelCleanup, Value: "2025", MenuID: "01234567-89ab-cdef-0123-456789abcdef"},
+	} {
+		msg := app.Message{Actions: []app.Action{a}}
+		_, buttons := renderFor(msg, true)
+		b := buttons.(*models.InlineKeyboardMarkup).InlineKeyboard[0][0]
+		if len(b.CallbackData) > 64 || b.Text == "" {
+			t.Fatal(b)
+		}
+		q := &models.CallbackQuery{Data: b.CallbackData}
+		q.From.ID = 5
+		q.Message.Message = m
+		update := models.Update{CallbackQuery: q}
+		if e, ok := decode(update); !ok || e.Action != a {
+			t.Fatal(e)
+		}
+		q.From.ID = 6
+		if _, ok := decode(update); ok {
+			t.Fatal("foreign callback accepted")
+		}
+		q.From.ID = 5
+		m.Chat.Type = models.ChatTypeGroup
+		if _, ok := decode(update); ok {
+			t.Fatal("group callback accepted")
+		}
+		m.Chat.Type = models.ChatTypePrivate
+		// У сообщения уже есть запись в очереди, но получатель больше не администратор.
+		if err := (&Client{}).Send(t.Context(), app.Address{Service: "telegram", ExternalID: 5}, msg); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

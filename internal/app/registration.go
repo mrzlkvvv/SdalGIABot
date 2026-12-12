@@ -29,6 +29,7 @@ type Registration struct {
 // EventTx работает с заблокированным аккаунтом. CompleteRegistration сохраняет
 // выбор предметов, подписки и единственное задание первичной проверки.
 type EventTx interface {
+	AdminTx
 	Registration() (Registration, error)
 	SaveRegistration(Registration) (Registration, error)
 	ResultYears() ([]int, error)
@@ -50,13 +51,19 @@ type EventStore interface {
 }
 
 type Conversation struct {
-	Store EventStore
-	Send  func(context.Context, Address, Message) error
+	AdminIDs map[int64]struct{}
+	Store    EventStore
+	Send     func(context.Context, Address, Message) error
 }
 
 var _ Inbox = Conversation{}
 
 func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
+	if event.Action.IsAdmin() {
+		if _, ok := c.AdminIDs[event.Sender.ExternalID]; !ok || event.Sender.Service != "telegram" {
+			return nil
+		}
+	}
 	switch event.Action.Name {
 	case RequestDeletion, ConfirmDeletion, CancelDeletion:
 		return c.handleDeletion(ctx, event)
@@ -74,6 +81,9 @@ func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
 			if _, err := tx.SetDeletionPending(false); err != nil {
 				return err
 			}
+		}
+		if event.Action.IsAdmin() {
+			return c.adminAction(tx, event)
 		}
 		action := event.Action
 		if action.Name == OpenResults && action.Value != "" {
@@ -145,7 +155,7 @@ func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
 		if action.Name == "toggle" && (state.Step != "subjects" || action.MenuID != state.MenuID) {
 			return tx.Reply(Message{Text: "Это меню уже закрыто."})
 		}
-		if action.Name == "start" {
+		if action.Name == "start" || action.Name == "home" {
 			return tx.Reply(prompt(state))
 		}
 		warning := advance(&state, action)

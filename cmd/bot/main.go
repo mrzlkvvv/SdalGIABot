@@ -51,11 +51,16 @@ func run(intake, work context.Context) error {
 	if err := store.Migrate(intake, os.DirFS(postgres.MigrationsDir)); err != nil {
 		return err
 	}
+	admins, err := parseAdminIDs(os.Getenv("TELEGRAM_ADMIN_IDS"))
+	if err != nil {
+		return err
+	}
 	client, err := telegram.New(os.Getenv("TELEGRAM_BOT_TOKEN"), os.Getenv("PROXY_URL"))
 	if err != nil {
 		return err
 	}
-	bot := app.Bot{Inbox: app.Conversation{Store: store, Send: client.Send}, Outbox: store, Messengers: []app.Messenger{client}}
+	client.AdminIDs = admins
+	bot := app.Bot{Inbox: app.Conversation{AdminIDs: admins, Store: store, Send: client.Send}, Outbox: store, Messengers: []app.Messenger{client}}
 	intake, stop := context.WithCancel(intake)
 	defer stop()
 	var polling, delivery atomic.Int64

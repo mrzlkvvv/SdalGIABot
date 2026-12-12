@@ -136,7 +136,8 @@ func decode(u models.Update) (app.Event, bool) {
 			return e, false
 		}
 		switch parts[0] {
-		case app.RequestDeletion, app.ConfirmDeletion, app.CancelDeletion,
+		case app.Statistics, app.RequestCleanup, app.ConfirmCleanup, app.CancelCleanup,
+			app.RequestDeletion, app.ConfirmDeletion, app.CancelDeletion,
 			"profile", "profile_fields", "fields_back", "field", "field_back", "change", "clear", "set_region",
 			"transfer", "cancel_transfer", "grade", "region", "skip", "toggle", "home", "years", "year", "next", "prev", app.ConfirmSubjects, app.EditSubjects, app.SaveSubjects, app.CancelSubjects, app.OpenResults:
 			e.Action = app.Action{Name: parts[0], Value: parts[1], MenuID: parts[2]}
@@ -147,6 +148,8 @@ func decode(u models.Update) (app.Event, bool) {
 	} else if m != nil {
 		e.Action = app.Action{Name: "text", Value: m.Text}
 		switch m.Text {
+		case statsButton:
+			e.Action = app.Action{Name: app.Statistics}
 		case resultsButton:
 			e.Action = app.Action{Name: "years"}
 		case subjectsButton:
@@ -166,7 +169,15 @@ func decode(u models.Update) (app.Event, bool) {
 }
 
 func (c *Client) Send(ctx context.Context, recipient app.Address, message app.Message) (sendErr error) {
-	text, markup := render(message)
+	_, admin := c.AdminIDs[recipient.ExternalID]
+	if !admin {
+		for _, a := range message.Actions {
+			if a.IsAdmin() {
+				return nil
+			}
+		}
+	}
+	text, markup := renderFor(message, admin)
 	defer func() {
 		// Ошибка транспорта может содержать URL с токеном бота.
 		status := "sent"

@@ -10,6 +10,7 @@ import (
 )
 
 type memoryRegistration struct {
+	AdminTx
 	state     Registration
 	handled   string
 	replies   []Message
@@ -146,5 +147,17 @@ func TestProfileCheckKeepsShortNotification(t *testing.T) {
 	msg := store.replies[0]
 	if msg.Text != "Ваши результаты обновились" || len(msg.Actions) != 1 || msg.Actions[0].Name != OpenResults {
 		t.Fatal(msg)
+	}
+}
+
+func TestRejectUnauthorizedAdminActionsBeforeOpeningAccount(t *testing.T) {
+	for _, sender := range []Address{{Service: "telegram", ExternalID: 6}, {Service: "other", ExternalID: 5}} {
+		for _, name := range []string{Statistics, RequestCleanup, ConfirmCleanup, CancelCleanup} {
+			store := &memoryRegistration{}
+			c := Conversation{Store: store, AdminIDs: map[int64]struct{}{5: {}}}
+			if err := c.ApplyOnce(t.Context(), Event{ID: "one", Sender: sender, Action: Action{Name: name, Value: "2025"}}); err != nil || store.handled != "" {
+				t.Fatal(sender, name, err)
+			}
+		}
 	}
 }

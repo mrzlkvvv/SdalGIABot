@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	statsButton    = "📊 Статистика"
 	resultsButton  = "📚 Результаты"
 	subjectsButton = "📝 Предметы"
 	profileButton  = "👤 Профиль"
@@ -25,7 +26,7 @@ var subjectNames = func() map[string]string {
 	return names
 }()
 
-func render(msg app.Message) (string, models.ReplyMarkup) {
+func renderFor(msg app.Message, admin bool) (string, models.ReplyMarkup) {
 	text := msg.Text
 	if len(msg.Subjects) > 0 {
 		var selected []string
@@ -42,9 +43,15 @@ func render(msg app.Message) (string, models.ReplyMarkup) {
 		return text, &models.ReplyKeyboardRemove{RemoveKeyboard: true}
 	}
 	if msg.MainMenu {
-		return text, &models.ReplyKeyboardMarkup{ResizeKeyboard: true, IsPersistent: true, Keyboard: [][]models.KeyboardButton{
-			{{Text: resultsButton}, {Text: subjectsButton}, {Text: profileButton}},
-		}}
+		keyboard := [][]models.KeyboardButton{{{Text: resultsButton}, {Text: subjectsButton}, {Text: profileButton}}}
+		if admin {
+			keyboard = append(keyboard, []models.KeyboardButton{{Text: statsButton}})
+		}
+		return text, &models.ReplyKeyboardMarkup{ResizeKeyboard: true, IsPersistent: true, Keyboard: keyboard}
+	}
+	// Администратору не требуется регистрироваться как ученику.
+	if admin && len(msg.Actions) > 0 && msg.Actions[0].Name == "grade" {
+		msg.Actions = append(slices.Clone(msg.Actions), app.Action{Name: app.Statistics})
 	}
 	if len(msg.Actions) == 0 {
 		return text, nil
@@ -55,6 +62,18 @@ func render(msg app.Message) (string, models.ReplyMarkup) {
 		var label string
 		paired := false
 		switch a.Name {
+		case app.Statistics:
+			label = statsButton
+			if a.MenuID == "prev" {
+				label = "← " + a.Value
+				paired = true
+			}
+			if a.MenuID == "next" {
+				label = a.Value + " →"
+				paired = true
+			}
+		case app.RequestCleanup:
+			label = "🗑 Удалить без результатов (" + a.MenuID + ")"
 		case "transfer":
 			label = "Теперь сдаю ЕГЭ"
 		case app.EditSubjects:
@@ -63,9 +82,9 @@ func render(msg app.Message) (string, models.ReplyMarkup) {
 			label = "Сохранить"
 		case app.RequestDeletion:
 			label = "Удалить аккаунт"
-		case app.ConfirmDeletion:
+		case app.ConfirmDeletion, app.ConfirmCleanup:
 			label = "Удалить"
-		case app.CancelDeletion, "cancel_transfer", app.CancelSubjects:
+		case app.CancelCleanup, app.CancelDeletion, "cancel_transfer", app.CancelSubjects:
 			label = "Отмена"
 		case "home":
 			label = "На главную"

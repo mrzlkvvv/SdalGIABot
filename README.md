@@ -14,7 +14,15 @@ Telegram-бот сообщает школьникам о появлении ре
 - [x] Allow users to delete their account with confirmation during and after registration.
 - [x] Complete logging for both services and verify weekly archives.
 - [x] Verify recovery, container builds, readiness and graceful shutdown with Compose.
-- [ ] Show annual registration and deletion statistics to Telegram administrators.
+- [x] Show annual Telegram statistics and support confirmed cleanup of accounts without results.
+
+## Telegram administration
+
+Set `TELEGRAM_ADMIN_IDS` in `config/bot.env` to a comma-separated list of positive Telegram user IDs. Recreate the bot container after changing the list. An empty list disables administration. Administrators can open «📊 Статистика» in a private chat from the initial class selection screen or the main keyboard.
+
+The selected year groups existing accounts by completed registration date in Novosibirsk. A single saved result from any year counts as having results. Deletions are counted separately by deletion year.
+
+«Удалить без результатов» only includes non-admin accounts with a successful check of the current profile and no stored results. An empty response can also mean results are still pending. Review the count before confirming. Confirmation is single-use, expires after one minute and fails if the selection or profile revisions change. Deletion also removes subscriptions and queued messages.
 
 ## Compose recovery
 

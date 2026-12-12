@@ -85,7 +85,7 @@ func (s *Store) ClaimJob(ctx context.Context, provider string, lease time.Durati
 			LEFT JOIN nimro_ready_subscriptions sub ON sub.id = j.subscription_id
 			WHERE j.provider = $1 AND j.available_at <= CURRENT_TIMESTAMP
 				AND (j.claimed_until IS NULL OR j.claimed_until <= CURRENT_TIMESTAMP)
-				AND (sub.id IS NOT NULL OR (
+				AND ((sub.id IS NOT NULL AND sub.next_attempt_at <= CURRENT_TIMESTAMP) OR (
 					j.kind = 'registration' AND j.registration_program = u.program
 					AND (NOT j.requires_subscription OR EXISTS (
 						SELECT FROM nimro_ready_subscriptions active WHERE active.user_id = u.id

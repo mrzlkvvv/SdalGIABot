@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 type Program int16
 
@@ -79,4 +82,16 @@ type Result struct {
 type Report struct {
 	ReceivedAt time.Time
 	Results    []Result
+}
+
+var novosibirskZone, novosibirskZoneErr = time.LoadLocation("Asia/Novosibirsk")
+
+func ResultYear(region int16, receivedAt time.Time) (int, error) {
+	if region != RegionNovosibirsk {
+		return 0, fmt.Errorf("unknown time zone for region %d", region)
+	}
+	if novosibirskZoneErr != nil {
+		return 0, novosibirskZoneErr
+	}
+	return receivedAt.In(novosibirskZone).Year(), nil
 }

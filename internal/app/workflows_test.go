@@ -51,8 +51,9 @@ type memoryReport struct {
 	saved             int
 }
 
-func (m *memoryReport) ForCurrentJob(_ context.Context, _ Job, _ time.Time, apply func(ReportTx) error) error {
-	return apply(m)
+func (m *memoryReport) ForCurrentJob(_ context.Context, job Job, _ time.Time, apply func(Job, ReportTx) error) (bool, error) {
+	err := apply(job, m)
+	return err == nil, err
 }
 func (m *memoryReport) SaveResult(r domain.Result) (bool, error) {
 	m.saved++
@@ -62,10 +63,12 @@ func (m *memoryReport) RemoveSubscription(k ResultKey) error {
 	m.removed = append(m.removed, k)
 	return nil
 }
-func (m *memoryReport) NotifyChanges(keys []ResultKey) error {
+func (m *memoryReport) CreateNotification(keys []ResultKey) (string, error) {
 	m.notified = append(m.notified, keys...)
-	return nil
+	return "notification", nil
 }
+func (m *memoryReport) Reply(Message) error          { return nil }
+func (m *memoryReport) Finish(time.Time, bool) error { return nil }
 
 func TestReportRetainsEGESubscriptionsAndGroupsChanges(t *testing.T) {
 	grade := int16(5)
@@ -77,8 +80,12 @@ func TestReportRetainsEGESubscriptionsAndGroupsChanges(t *testing.T) {
 		{Exam: domain.Essay, Subject: "essay", Passed: &passed, Score: &score},
 		{Exam: domain.EGE, Subject: "unchanged", Score: &score},
 	}}
-	if err := (Reports{Store: store}).Record(context.Background(), Job{}, report); err != nil {
+	outcome, err := (Reports{Store: store}).Record(context.Background(), Job{}, report)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !outcome.Applied || !outcome.Changed {
+		t.Fatalf("unexpected report outcome: %+v", outcome)
 	}
 	essay := ResultKey{Exam: domain.Essay, Subject: "essay"}
 	if store.saved != 3 || !slices.Equal(store.removed, []ResultKey{essay}) ||

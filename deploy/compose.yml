@@ -1,7 +1,8 @@
 name: sdalgiabot
 
-x-service-logs: &service-logs
+x-service-defaults: &service-defaults
   working_dir: /
+  restart: on-failure
   group_add:
     - "${LOG_GID:-65534}"
   volumes:
@@ -19,7 +20,7 @@ x-service-logs: &service-logs
 
 services:
   bot:
-    <<: *service-logs
+    <<: *service-defaults
     container_name: sdalgia-bot
     build:
       context: ..
@@ -41,7 +42,7 @@ services:
     stop_grace_period: 25s
 
   updater:
-    <<: *service-logs
+    <<: *service-defaults
     container_name: sdalgia-updater
     build:
       context: ..

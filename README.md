@@ -13,8 +13,14 @@ Telegram-бот сообщает школьникам о появлении ре
 - [x] Edit and clear profile fields, pause checks for incomplete profiles and resume them when eligible.
 - [x] Allow users to delete their account with confirmation during and after registration.
 - [x] Complete logging for both services and verify weekly archives.
-- [ ] Verify recovery, container builds, readiness and graceful shutdown with Compose.
+- [x] Verify recovery, container builds, readiness and graceful shutdown with Compose.
 - [ ] Show annual registration and deletion statistics to Telegram administrators.
+
+## Compose recovery
+
+Compose restarts `bot` and `updater` on a nonzero exit. A failed readiness probe alone does not restart a running container. After a database outage, check both services with `docker compose -f deploy/compose.yml ps`. If a service keeps restarting, inspect its logs and database configuration.
+
+Use `docker compose -f deploy/compose.yml stop` for a planned shutdown. The bot has 25 seconds to stop and the updater has 35 seconds. After a crash, unfinished checks and messages become eligible again when their leases expire. Telegram may receive a message twice if it accepted the first send before the bot recorded delivery.
 
 ## Service logs
 

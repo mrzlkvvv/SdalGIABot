@@ -18,6 +18,7 @@ type ResultKey struct {
 }
 
 type ReportTx interface {
+	ResultYear() int
 	SaveResult(domain.Result) (changed bool, err error)
 	RemoveSubscription(ResultKey) error
 	CreateNotification([]ResultKey) (string, error)
@@ -64,7 +65,12 @@ func (r Reports) Record(ctx context.Context, job Job, report domain.Report) (Rep
 				}
 			}
 		}
-		if len(changes) > 0 {
+		// Проверки после редактирования профиля тоже приоритетные, но требуют подписку.
+		if current.Kind == "registration" && !current.RequiresSubscription {
+			if err := tx.Reply(registrationResults(tx.ResultYear(), report.Results)); err != nil {
+				return err
+			}
+		} else if len(changes) > 0 {
 			id, err := tx.CreateNotification(changes)
 			if err != nil {
 				return err

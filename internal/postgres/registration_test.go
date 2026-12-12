@@ -52,7 +52,7 @@ func TestRegistrationDialog(t *testing.T) {
 				send("toggle", "math_base", current)
 			}
 			confirmation := send(app.ConfirmSubjects, "", current)
-			if !confirmation.MainMenu || !strings.Contains(confirmation.Text, "в очереди") {
+			if !confirmation.MainMenu || !strings.Contains(confirmation.Text, "Проверяю результаты в НИМРО…") {
 				t.Fatal("registration failed")
 			}
 			send("start", "", "")
@@ -90,14 +90,13 @@ func TestRegistrationDialog(t *testing.T) {
 				t.Fatal(err)
 			}
 			notice, err := store.ClaimDelivery(ctx, "telegram", time.Minute)
-			if err != nil || notice == nil || len(notice.Message.Actions) != 1 {
+			if err != nil || notice == nil || len(notice.Message.Actions) != 0 || !notice.Message.MainMenu {
 				t.Fatalf("notice: %v %v", notice, err)
 			}
 			if err := store.MarkSent(ctx, *notice); err != nil {
 				t.Fatal(err)
 			}
-			action := notice.Message.Actions[0]
-			reply := send(action.Name, action.Value, "")
+			reply := notice.Message
 			expected := "Русский язык — 4 (28 баллов)"
 			if grade == "11" {
 				expected = "Базовая математика — оценка 4"
@@ -343,5 +342,68 @@ func TestProfileDialog(t *testing.T) {
 				t.Fatal(list)
 			}
 		})
+	}
+}
+
+func TestEmptyRegistrationThenResultOutsideSelection(t *testing.T) {
+	store := migratedStore(t)
+	ctx := t.Context()
+	send := dialog(t, store)
+	send("grade", "11", "")
+	send("region", "54", "")
+	send("text", "Иванов", "")
+	send("text", "Иван", "")
+	menu := send("text", "1234-5678-9012", "").Actions[0].MenuID
+	send("toggle", "physics", menu)
+	send(app.ConfirmSubjects, "", menu)
+	claim := func() *app.Job {
+		t.Helper()
+		job, err := store.ClaimJob(ctx, domain.Nimro, time.Minute)
+		if err != nil || job == nil {
+			t.Fatal(job, err)
+		}
+		return job
+	}
+	receive := func() app.Message {
+		t.Helper()
+		d, err := store.ClaimDelivery(ctx, "telegram", time.Minute)
+		if err != nil || d == nil {
+			t.Fatal(d, err)
+		}
+		if err := store.MarkSent(ctx, *d); err != nil {
+			t.Fatal(err)
+		}
+		return d.Message
+	}
+	reports := app.Reports{Store: store, ProbeInterval: time.Second}
+	job := claim()
+	empty := domain.Report{ReceivedAt: time.Now().Add(-time.Minute)}
+	for _, first := range []bool{true, false} {
+		outcome, err := reports.Record(ctx, *job, empty)
+		if err != nil || outcome.Applied != first || outcome.Changed {
+			t.Fatal(outcome, err)
+		}
+	}
+	msg := receive()
+	if msg.Text != "Результатов пока нет. Я сообщу, когда они появятся." || !msg.MainMenu || len(msg.Actions) != 0 {
+		t.Fatal(msg)
+	}
+	if extra, err := store.ClaimDelivery(ctx, "telegram", time.Minute); extra != nil || err != nil {
+		t.Fatal(extra, err)
+	}
+	if err := store.ScheduleProbes(ctx, domain.Nimro, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	score := uint32(94)
+	result := domain.Result{Exam: domain.EGE, Subject: "biology", ProviderSubject: "Биология", Score: &score}
+	if _, err := reports.Record(ctx, *claim(), domain.Report{ReceivedAt: time.Now(), Results: []domain.Result{result}}); err != nil {
+		t.Fatal(err)
+	}
+	update := receive()
+	if update.Text != "Ваши результаты обновились" || len(update.Actions) != 1 || update.Actions[0].Name != app.OpenResults {
+		t.Fatal(update)
+	}
+	if page := send(app.OpenResults, update.Actions[0].Value, ""); !strings.Contains(page.Text, "Биология — 94 балла") {
+		t.Fatal(page)
 	}
 }

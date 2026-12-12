@@ -8,6 +8,11 @@ import (
 	"github.com/mrzlkvvv/SdalGIABot/internal/domain"
 )
 
+const (
+	checkingResults = "Проверяю результаты в НИМРО…"
+	noResults       = "Результатов пока нет. Я сообщу, когда они появятся."
+)
+
 type ResultRow struct {
 	Year   int
 	Exam   domain.Exam
@@ -67,9 +72,9 @@ func emptyResults(s Registration) string {
 		return status
 	}
 	if s.Checked {
-		return "Результатов пока нет. Я сообщу, когда они появятся."
+		return noResults
 	}
-	return "Первая проверка в очереди."
+	return checkingResults
 }
 
 func showResults(tx EventTx, s Registration, event Event) error {
@@ -122,6 +127,17 @@ func showResults(tx EventTx, s Registration, event Event) error {
 		}
 	}
 	return tx.Reply(msg)
+}
+
+func registrationResults(year int, results []domain.Result) Message {
+	if len(results) == 0 {
+		return Message{Text: noResults, MainMenu: true}
+	}
+	rows := make([]ResultRow, 0, len(results))
+	for _, r := range results {
+		rows = append(rows, ResultRow{Year: year, Exam: r.Exam, Name: r.ProviderSubject, Score: r.Score, Grade: r.Grade, Passed: r.Passed})
+	}
+	return Message{Text: formatResults(rows), MainMenu: true}
 }
 
 func formatResults(rows []ResultRow) string {

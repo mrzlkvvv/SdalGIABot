@@ -347,7 +347,7 @@ func confirmSelection(tx EventTx, state Registration, menuID string) error {
 	if err := tx.CompleteRegistration(subjects, automatic); err != nil {
 		return err
 	}
-	return tx.Reply(Message{MainMenu: true, Text: "Первая проверка в очереди.\n" + automaticNote(state.Program), Subjects: electives})
+	return tx.Reply(Message{MainMenu: true, Text: checkingResults + "\n" + automaticNote(state.Program), Subjects: electives})
 }
 
 const transferBlocked = "За этот год уже есть результаты ОГЭ. Вы сможете выбрать ЕГЭ со следующего года."

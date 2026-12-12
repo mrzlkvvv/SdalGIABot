@@ -71,6 +71,7 @@ func TestEmptySelectionAndRepeatedConfirmation(t *testing.T) {
 }
 
 type memoryReport struct {
+	replies           []Message
 	removed, notified []ResultKey
 	saved             int
 }
@@ -79,6 +80,7 @@ func (m *memoryReport) ForCurrentJob(_ context.Context, job Job, _ time.Time, ap
 	err := apply(job, m)
 	return err == nil, err
 }
+func (m *memoryReport) ResultYear() int { return 2027 }
 func (m *memoryReport) SaveResult(r domain.Result) (bool, error) {
 	m.saved++
 	return r.Subject != "unchanged", nil
@@ -91,7 +93,7 @@ func (m *memoryReport) CreateNotification(keys []ResultKey) (string, error) {
 	m.notified = append(m.notified, keys...)
 	return "notification", nil
 }
-func (m *memoryReport) Reply(Message) error          { return nil }
+func (m *memoryReport) Reply(msg Message) error      { m.replies = append(m.replies, msg); return nil }
 func (m *memoryReport) Finish(time.Time, bool) error { return nil }
 
 func TestReportRetainsEGESubscriptionsAndGroupsChanges(t *testing.T) {
@@ -115,5 +117,34 @@ func TestReportRetainsEGESubscriptionsAndGroupsChanges(t *testing.T) {
 	if store.saved != 3 || !slices.Equal(store.removed, []ResultKey{essay}) ||
 		!slices.Equal(store.notified, []ResultKey{{Exam: domain.EGE, Subject: "math_base"}, essay}) {
 		t.Fatalf("unexpected report effects: %+v", store)
+	}
+}
+
+func TestRegistrationReportShowsAllResults(t *testing.T) {
+	score := uint32(85)
+	results := []domain.Result{}
+	for _, name := range []string{"Русский язык", "Информатика", "География", "Химия", "Физика", "Биология"} {
+		results = append(results, domain.Result{Exam: domain.EGE, Subject: name, ProviderSubject: name, Score: &score})
+	}
+	store := &memoryReport{}
+	outcome, err := (Reports{Store: store}).Record(t.Context(), Job{Kind: "registration"}, domain.Report{Results: results})
+	if err != nil || !outcome.Changed || len(store.notified) != 0 || len(store.replies) != 1 {
+		t.Fatal(outcome, err, store)
+	}
+	if got := store.replies[0].Text; got != "ЕГЭ · 2027\nРусский язык — 85 баллов\nИнформатика — 85 баллов\nГеография — 85 баллов\nХимия — 85 баллов\nФизика — 85 баллов\nБиология — 85 баллов" {
+		t.Fatal(got)
+	}
+}
+
+func TestProfileCheckKeepsShortNotification(t *testing.T) {
+	store := &memoryReport{}
+	score := uint32(80)
+	_, err := (Reports{Store: store}).Record(t.Context(), Job{Kind: "registration", RequiresSubscription: true}, domain.Report{Results: []domain.Result{{Exam: domain.EGE, Subject: "physics", Score: &score}}})
+	if err != nil || len(store.replies) != 1 || len(store.notified) != 1 {
+		t.Fatal(err, store)
+	}
+	msg := store.replies[0]
+	if msg.Text != "Ваши результаты обновились" || len(msg.Actions) != 1 || msg.Actions[0].Name != OpenResults {
+		t.Fatal(msg)
 	}
 }

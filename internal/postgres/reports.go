@@ -106,6 +106,8 @@ func lockReportJob(ctx context.Context, tx *sqlx.Tx, job *app.Job) (time.Time, e
 	return deadline, err
 }
 
+func (r *reportTx) ResultYear() int { return r.year }
+
 func (r *reportTx) SaveResult(result domain.Result) (bool, error) {
 	if !r.hasAnnual {
 		if err := r.ensureAnnualProgram(); err != nil {

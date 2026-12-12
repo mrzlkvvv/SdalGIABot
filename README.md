@@ -4,13 +4,17 @@ Telegram-бот сообщает школьникам о появлении ре
 
 ## TODO
 
-- [x] Подготовить Go-модуль, точки входа bot и updater, интерфейсы приложения и начальную схему PostgreSQL.
-- [ ] Подключить применение миграций при старте и реализовать хранилища через sqlx.
-- [ ] Реализовать регистрацию в личном чате, выбор предметов и постановку первой проверки.
-- [ ] Подключить НИМРО, выборочные и массовые проверки, запись результатов и доставку уведомлений.
-- [ ] Собрать главный экран, историю по годам, редактирование подписок и профиля, переход на ЕГЭ и удаление аккаунта.
-- [ ] Добавить годовую статистику для администраторов, журналы обоих сервисов и еженедельные архивы.
-- [ ] Проверить восстановление после сбоев, сборку контейнеров, готовность и корректную остановку через Compose.
+- [x] Set up the Go module, bot and updater entry points, application interfaces and PostgreSQL schema.
+- [x] Apply migrations at startup and implement storage with sqlx.
+- [x] Register students in private chats, select subjects and schedule the first check.
+- [x] Integrate NIMRO, run sample and bulk checks, store results and deliver notifications.
+- [x] Show the home screen, check status, subject list and yearly results. Support switching from OGE to EGE.
+- [ ] Edit subject subscriptions after registration.
+- [ ] Edit and clear profile fields, pause checks for incomplete profiles and resume them when eligible.
+- [ ] Allow users to delete their account with confirmation during and after registration.
+- [ ] Complete logging for both services and verify weekly archives.
+- [ ] Verify recovery, container builds, readiness and graceful shutdown with Compose.
+- [ ] Show annual registration and deletion statistics to Telegram administrators.
 
 ## Документация
 

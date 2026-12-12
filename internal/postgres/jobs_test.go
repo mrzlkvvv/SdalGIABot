@@ -92,3 +92,38 @@ func TestResultQueueSchedulesAndClaimsReadyJobs(t *testing.T) {
 		t.Fatalf("retry was not available: %+v", next)
 	}
 }
+
+func TestRegistrationRetryPrecedesSubjectChecks(t *testing.T) {
+	store := migratedStore(t)
+	ctx := t.Context()
+	_, err := store.DB.ExecContext(ctx, `
+		INSERT INTO users (external_id, service, registered_at, first_name, last_name, region_code, program, passport_number)
+		VALUES (1, 'telegram', now(), 'Иван', 'Иванов', 54, 9, '000001');
+		INSERT INTO subscriptions (user_id, exam_type, subject, provider, region_code, expires_at)
+		SELECT id, 'oge', 'physics', 'nimro', 54, ((now() AT TIME ZONE 'UTC') + INTERVAL '1 year') AT TIME ZONE 'UTC' FROM users;
+		INSERT INTO result_jobs (user_id, provider, kind, registration_program)
+		SELECT id, 'nimro', 'registration', program FROM users;
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ScheduleProbes(ctx, domain.Nimro, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	job, err := store.ClaimJob(ctx, domain.Nimro, time.Minute)
+	if err != nil || job == nil || job.Kind != "registration" {
+		t.Fatal(job, err)
+	}
+	if err := store.RetryJob(ctx, *job, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.ExecContext(ctx, `
+		INSERT INTO result_jobs (user_id, provider, kind, subscription_id)
+		SELECT user_id, provider, 'check', id FROM subscriptions
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := store.ClaimJob(ctx, domain.Nimro, time.Minute); err != nil || next != nil {
+		t.Fatal(next, err)
+	}
+}

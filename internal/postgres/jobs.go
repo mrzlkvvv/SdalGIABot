@@ -46,6 +46,10 @@ func (s *Store) ScheduleProbes(ctx context.Context, provider string, nextProbe t
 					      (d.provider, d.exam_type, d.region_code, d.subject)
 						AND sub.next_attempt_at <= CURRENT_TIMESTAMP
 						AND NOT EXISTS (SELECT FROM result_jobs j WHERE j.subscription_id = sub.id)
+						AND NOT EXISTS (
+							SELECT FROM result_jobs initial
+							WHERE initial.user_id = sub.user_id AND initial.kind = 'registration'
+						)
 					ORDER BY random()
 					LIMIT 2
 				) sub
@@ -85,7 +89,11 @@ func (s *Store) ClaimJob(ctx context.Context, provider string, lease time.Durati
 			LEFT JOIN nimro_ready_subscriptions sub ON sub.id = j.subscription_id
 			WHERE j.provider = $1 AND j.available_at <= CURRENT_TIMESTAMP
 				AND (j.claimed_until IS NULL OR j.claimed_until <= CURRENT_TIMESTAMP)
-				AND ((sub.id IS NOT NULL AND sub.next_attempt_at <= CURRENT_TIMESTAMP) OR (
+				AND ((sub.id IS NOT NULL AND sub.next_attempt_at <= CURRENT_TIMESTAMP
+					AND NOT EXISTS (
+						SELECT FROM result_jobs initial
+						WHERE initial.user_id = j.user_id AND initial.kind = 'registration'
+					)) OR (
 					j.kind = 'registration' AND j.registration_program = u.program
 					AND (NOT j.requires_subscription OR EXISTS (
 						SELECT FROM nimro_ready_subscriptions active WHERE active.user_id = u.id

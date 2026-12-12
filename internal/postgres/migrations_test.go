@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"testing"
 	"testing/fstest"
@@ -57,18 +58,24 @@ func TestMigrateConcurrentAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, err := os.ReadFile("../../" + MigrationsDir + "/000001_init.up.sql")
+	local, err := readMigrations(files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	migrations := fstest.MapFS{
-		"000001_init.up.sql":  {Data: first},
-		"000002_extra.up.sql": {Data: []byte("CREATE TABLE extra (id BIGINT); SELECT invalid_column FROM extra;")},
+	migrations := fstest.MapFS{}
+	for _, migration := range local {
+		query, err := fs.ReadFile(files, migration.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		migrations[migration.name] = &fstest.MapFile{Data: query}
 	}
+	const extra = "999999_test_extra.up.sql"
+	migrations[extra] = &fstest.MapFile{Data: []byte("CREATE TABLE extra (id BIGINT); SELECT invalid_column FROM extra;")}
 	if err := store.Migrate(ctx, migrations); err == nil {
 		t.Fatal("broken migration succeeded")
 	}
-	migrations["000002_extra.up.sql"].Data = []byte("CREATE TABLE extra (id BIGINT);")
+	migrations[extra].Data = []byte("CREATE TABLE extra (id BIGINT);")
 	if err := store.Migrate(ctx, migrations); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +83,7 @@ func TestMigrateConcurrentAndRetry(t *testing.T) {
 	if err := store.DB.GetContext(ctx, &versions, "SELECT count(*) FROM schema_migrations"); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 2 {
-		t.Fatalf("migration count = %d, want 2", versions)
+	if versions != len(local)+1 {
+		t.Fatalf("migration count = %d, want %d", versions, len(local)+1)
 	}
 }

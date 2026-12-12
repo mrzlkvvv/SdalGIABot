@@ -7,7 +7,14 @@ docker run --rm --network none --user postgres \
     --entrypoint sh postgres:18-alpine -ec '
         initdb -D /tmp/testdb >/dev/null
         pg_ctl -D /tmp/testdb -o "-k /tmp" -w start >/dev/null
-        for direction in up down up; do
-            psql -h /tmp -v ON_ERROR_STOP=1 -1 -f "/migrations/000001_init.$direction.sql"
+        for migration in /migrations/*.up.sql; do
+            psql -h /tmp -v ON_ERROR_STOP=1 -1 -f "$migration"
+            set -- "${migration%.up.sql}.down.sql" "$@"
+        done
+        for migration do
+            psql -h /tmp -v ON_ERROR_STOP=1 -1 -f "$migration"
+        done
+        for migration in /migrations/*.up.sql; do
+            psql -h /tmp -v ON_ERROR_STOP=1 -1 -f "$migration"
         done
     '

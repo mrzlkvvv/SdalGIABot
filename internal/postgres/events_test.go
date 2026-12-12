@@ -49,8 +49,8 @@ func TestRegistrationConfirmationCommitsOnce(t *testing.T) {
 		SELECT (SELECT count(*) FROM nimro_ready_users) = 1
 			AND (SELECT count(*) FROM outbox) = 1
 			AND (SELECT count(*) FROM result_jobs WHERE kind = 'registration' AND registration_program = 9) = 1
-			AND (SELECT array_agg(subject ORDER BY subject) FROM nimro_ready_subscriptions) = ARRAY['interview', 'russian']
-			AND (SELECT confirmed_subjects FROM registrations WHERE step = 'complete') = ARRAY['russian']
+			AND (SELECT array_agg(subject ORDER BY subject) FROM nimro_ready_subscriptions) = ARRAY['interview', 'math', 'russian']
+			AND (SELECT confirmed_subjects FROM registrations WHERE step = 'complete') = ARRAY['russian', 'math']
 	`)
 	if err != nil || !ready {
 		t.Fatalf("completed registration consistent: %v, error: %v", ready, err)

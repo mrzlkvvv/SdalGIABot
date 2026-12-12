@@ -159,7 +159,7 @@ func advance(s *Registration, a Action) string {
 		if a.Name != "toggle" || a.MenuID == "" || a.MenuID != s.MenuID {
 			return stale
 		}
-		if !slices.ContainsFunc(domain.Subjects(s.Program), func(subject domain.Subject) bool { return subject.Key == value }) {
+		if slices.Contains(s.Program.RequiredSubjects(), value) || !slices.ContainsFunc(domain.Subjects(s.Program), func(subject domain.Subject) bool { return subject.Key == value }) {
 			return stale
 		}
 		if i := slices.Index(s.Subjects, value); i >= 0 {
@@ -192,10 +192,13 @@ func prompt(s Registration) Message {
 	default:
 		text := "Выберите предметы ОГЭ. Нажмите ещё раз, чтобы снять отметку."
 		if s.Program == domain.Grade11 {
-			text = "Выберите предметы ЕГЭ. Обязательно отметьте русский язык."
+			text = "Выберите предметы ЕГЭ. Отметьте нужный уровень математики."
 		}
-		msg := Message{Text: text + "\n" + automaticNote(s.Program), Subjects: s.Subjects}
+		msg := Message{Text: text + "\n" + automaticNote(s.Program), Subjects: s.Program.Electives(s.Subjects)}
 		for _, subject := range domain.Subjects(s.Program) {
+			if slices.Contains(s.Program.RequiredSubjects(), subject.Key) {
+				continue
+			}
 			msg.Actions = append(msg.Actions, Action{Name: "toggle", Value: subject.Key, MenuID: s.MenuID})
 		}
 		msg.Actions = append(msg.Actions, Action{Name: ConfirmSubjects, MenuID: s.MenuID})
@@ -205,9 +208,9 @@ func prompt(s Registration) Message {
 
 func automaticNote(program domain.Program) string {
 	if program == domain.Grade11 {
-		return "Итоговое сочинение добавлено автоматически."
+		return "Автоматически добавлены русский язык и итоговое сочинение."
 	}
-	return "Итоговое собеседование добавлено автоматически."
+	return "Автоматически добавлены русский язык, математика и итоговое собеседование."
 }
 
 func confirmRegistration(tx EventTx, state Registration, menuID string) error {
@@ -218,8 +221,6 @@ func confirmRegistration(tx EventTx, state Registration, menuID string) error {
 	case nil:
 	case domain.ErrNoSubjects:
 		return tx.Reply(Message{Text: "Выберите хотя бы один предмет."})
-	case domain.ErrRussianRequired:
-		return tx.Reply(Message{Text: "Добавьте русский язык."})
 	default:
 		return err
 	}
@@ -227,8 +228,10 @@ func confirmRegistration(tx EventTx, state Registration, menuID string) error {
 	if state.Program == domain.Grade11 {
 		automatic = domain.Essay
 	}
-	if err := tx.CompleteRegistration(state.Subjects, automatic); err != nil {
+	electives := state.Program.Electives(state.Subjects)
+	subjects := append(state.Program.RequiredSubjects(), electives...)
+	if err := tx.CompleteRegistration(subjects, automatic); err != nil {
 		return err
 	}
-	return tx.Reply(Message{MainMenu: true, Text: "Первая проверка в очереди.\n" + automaticNote(state.Program), Subjects: state.Subjects})
+	return tx.Reply(Message{MainMenu: true, Text: "Первая проверка в очереди.\n" + automaticNote(state.Program), Subjects: electives})
 }

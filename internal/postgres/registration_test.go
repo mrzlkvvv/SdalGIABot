@@ -49,13 +49,18 @@ func TestRegistrationDialog(t *testing.T) {
 				send("text", "123", "")
 				menu = send("text", "1234-5678-9012", "")
 			}
+			for _, button := range menu.Actions {
+				if button.Value == "russian" || button.Value == "math" {
+					t.Fatal("automatic subject is selectable", button)
+				}
+			}
 			if len(menu.Actions) == 0 {
 				t.Fatal(menu)
 			}
 			old := menu.Actions[0].MenuID
-			send("toggle", "russian", old)
+			send("toggle", "physics", old)
 			resumed := send("start", "", "")
-			if len(resumed.Subjects) != 1 || resumed.Subjects[0] != "russian" {
+			if len(resumed.Subjects) != 1 || resumed.Subjects[0] != "physics" {
 				t.Fatal(resumed)
 			}
 			current := resumed.Actions[0].MenuID
@@ -75,6 +80,17 @@ func TestRegistrationDialog(t *testing.T) {
 				t.Fatalf("ready=%v err=%v", ready, err)
 			}
 
+			var keys string
+			if err := store.DB.GetContext(ctx, &keys, `SELECT string_agg(subject, ',' ORDER BY subject) FROM subscriptions`); err != nil {
+				t.Fatal(err)
+			}
+			want := "interview,math,physics,russian"
+			if grade == "11" {
+				want = "essay,math_base,physics,russian"
+			}
+			if keys != want {
+				t.Fatalf("subscriptions = %s, want %s", keys, want)
+			}
 			job, err := store.ClaimJob(ctx, domain.Nimro, time.Minute)
 			if err != nil || job == nil {
 				t.Fatalf("claim: %v %v", job, err)
@@ -116,7 +132,7 @@ func TestRegistrationDialog(t *testing.T) {
 				t.Fatal(page, home)
 			}
 			subjects := send("subjects", "", "")
-			if len(subjects.Subjects) == 0 || subjects.Subjects[0] != "russian" {
+			if len(subjects.Subjects) == 0 || subjects.Subjects[0] != "physics" {
 				t.Fatal(subjects)
 			}
 		})

@@ -5,10 +5,23 @@ import (
 	"slices"
 )
 
-var (
-	ErrNoSubjects      = errors.New("no subjects selected")
-	ErrRussianRequired = errors.New("grade 11 selection must include Russian")
-)
+var ErrNoSubjects = errors.New("no subjects selected")
+
+func (p Program) RequiredSubjects() []string {
+	switch p {
+	case Grade9:
+		return []string{"russian", "math"}
+	case Grade11:
+		return []string{"russian"}
+	default:
+		return nil
+	}
+}
+
+func (p Program) Electives(subjects []string) []string {
+	required := p.RequiredSubjects()
+	return slices.DeleteFunc(slices.Clone(subjects), func(key string) bool { return slices.Contains(required, key) })
+}
 
 func ValidateSelection(program Program, subjects []string) error {
 	if program != Grade9 && program != Grade11 {
@@ -16,9 +29,6 @@ func ValidateSelection(program Program, subjects []string) error {
 	}
 	if len(subjects) == 0 {
 		return ErrNoSubjects
-	}
-	if program == Grade11 && !slices.Contains(subjects, "russian") {
-		return ErrRussianRequired
 	}
 	return nil
 }

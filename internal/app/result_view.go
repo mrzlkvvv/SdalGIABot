@@ -27,25 +27,9 @@ func navigate(tx EventTx, s Registration, event Event) error {
 	case "subjects":
 		return tx.Reply(subjectList(s))
 	case "profile":
-		p := s.Profile
-		name := strings.TrimSpace(strings.Join([]string{p.LastName, p.FirstName, p.Patronymic}, " "))
-		text := fmt.Sprintf("%s\n%d-й класс · Новосибирская область", name, s.Program)
-		number, label := p.PassportNumber, "Номер паспорта"
-		if s.Program == domain.Grade11 {
-			number, label = p.RegistrationCode, "Код регистрации"
-		}
-		if len(number) > 4 {
-			text += "\n" + label + " — ••" + number[len(number)-4:]
-		}
-		if s.Active {
-			text += "\n\n🟢 Автоматическое обновление результатов активно"
-		} else {
-			text += "\n\nАвтоматическое обновление результатов приостановлено"
-		}
-		if s.Program == domain.Grade9 {
-			back = append([]Action{{Name: "transfer"}}, back...)
-		}
-		return tx.Reply(Message{Text: text, Actions: back})
+		return tx.Reply(profileMessage(s))
+	case "field", "profile_fields", "change", "clear", "fields_back":
+		return profileAction(tx, s, event.Action)
 	case "years":
 		years, err := tx.ResultYears()
 		if err != nil {
@@ -65,7 +49,23 @@ func navigate(tx EventTx, s Registration, event Event) error {
 	}
 }
 
+func pausedChecks(s Registration) string {
+	if s.Step != "complete" {
+		return ""
+	}
+	if reason := pauseReason(s); reason != "" {
+		return "Проверки приостановлены. " + reason + " Откройте «Профиль» → «Изменить данные»."
+	}
+	if !s.Active {
+		return "Проверки приостановлены. Нет действующих подписок."
+	}
+	return ""
+}
+
 func emptyResults(s Registration) string {
+	if status := pausedChecks(s); status != "" {
+		return status
+	}
 	if s.Checked {
 		return "Результатов пока нет. Я сообщу, когда они появятся."
 	}
@@ -114,6 +114,11 @@ func showResults(tx EventTx, s Registration, event Event) error {
 		msg.Text = emptyResults(s)
 		if notification != "" {
 			msg.Text = "Это уведомление недоступно."
+		}
+	}
+	if msg.MainMenu && len(rows) > 0 {
+		if status := pausedChecks(s); status != "" {
+			msg.Text += "\n\n" + status
 		}
 	}
 	return tx.Reply(msg)

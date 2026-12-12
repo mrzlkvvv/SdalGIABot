@@ -76,7 +76,17 @@ func render(msg app.Message) (string, models.ReplyMarkup) {
 		case "grade":
 			label = a.Value + "-й"
 			paired = true
-		case "region":
+		case "profile_fields":
+			label = "Изменить данные"
+		case "field":
+			label = app.ProfileFieldName(a.Value)
+		case "profile", "field_back", "fields_back":
+			label = "Назад"
+		case "change":
+			label = "Изменить"
+		case "clear":
+			label = "Очистить"
+		case "region", "set_region":
 			label = "Новосибирская область"
 			if a.Value != "54" {
 				label = "Другой регион"

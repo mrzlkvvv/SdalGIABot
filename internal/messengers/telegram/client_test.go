@@ -148,11 +148,15 @@ func TestMainKeyboard(t *testing.T) {
 	}
 }
 
-func TestSubjectEditButtons(t *testing.T) {
-	for _, tc := range []struct{ name, label string }{
-		{app.EditSubjects, "Изменить предметы"}, {app.SaveSubjects, "Сохранить"}, {app.CancelSubjects, "Отмена"},
+func TestEditButtons(t *testing.T) {
+	for _, tc := range []struct{ name, value, label string }{
+		{app.EditSubjects, "", "Изменить предметы"}, {app.SaveSubjects, "", "Сохранить"}, {app.CancelSubjects, "", "Отмена"},
+		{"profile_fields", "", "Изменить данные"}, {"field", "registration_code", "Код регистрации"},
+		{"field", "passport", "Номер паспорта"}, {"change", "registration_code", "Изменить"},
+		{"clear", "passport", "Очистить"}, {"set_region", "other", "Другой регион"},
+		{"profile", "", "Назад"}, {"fields_back", "", "Назад"}, {"field_back", "region", "Назад"},
 	} {
-		action := app.Action{Name: tc.name, MenuID: "01234567-89ab-cdef-0123-456789abcdef"}
+		action := app.Action{Name: tc.name, Value: tc.value, MenuID: "01234567-89ab-cdef-0123-456789abcdef"}
 		_, markup := render(app.Message{Actions: []app.Action{action}})
 		keyboard, ok := markup.(*models.InlineKeyboardMarkup)
 		if !ok || len(keyboard.InlineKeyboard) != 1 {

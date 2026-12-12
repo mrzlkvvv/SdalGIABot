@@ -63,7 +63,7 @@ func (e eventTx) Registration() (app.Registration, error) {
 		       COALESCE(transfer_code, ''), COALESCE(r.program, u.program, 0), to_json(CASE WHEN step = 'complete' THEN COALESCE(confirmed_subjects, '{}') ELSE subject_draft END),
 		       COALESCE(region_code, 0), COALESCE(last_name, ''), COALESCE(first_name, ''),
 		       COALESCE(patronymic, ''), COALESCE(passport_number, ''), COALESCE(registration_code, ''),
-		       last_checked_at IS NOT NULL,
+		       profile_revision, last_checked_at IS NOT NULL,
 		       EXISTS (SELECT FROM nimro_ready_subscriptions active WHERE active.user_id = u.id),
 		       EXISTS (SELECT FROM annual_programs ap WHERE ap.user_id = u.id AND ap.program = 9
 		               AND ap.year = EXTRACT(YEAR FROM clock_timestamp() AT TIME ZONE 'Asia/Novosibirsk'))
@@ -71,7 +71,7 @@ func (e eventTx) Registration() (app.Registration, error) {
 		WHERE user_id = $1
 	`, e.accountID).Scan(&state.Step, &state.MenuID, &state.EditingSubjects, &state.TransferCode,
 		&state.Program, &draft, &state.Profile.Region, &state.Profile.LastName, &state.Profile.FirstName,
-		&state.Profile.Patronymic, &state.Profile.PassportNumber, &state.Profile.RegistrationCode, &state.Checked, &state.Active, &state.HasCurrentOGE)
+		&state.Profile.Patronymic, &state.Profile.PassportNumber, &state.Profile.RegistrationCode, &state.Profile.Revision, &state.Checked, &state.Active, &state.HasCurrentOGE)
 	if err != nil {
 		return app.Registration{}, err
 	}
@@ -221,4 +221,35 @@ func (e eventTx) Results(notification string, year int) ([]app.ResultRow, error)
 		LIMIT CASE WHEN $2 = '' AND $3 = 0 THEN 5 END
 	`, e.accountID, notification, year)
 	return rows, err
+}
+
+func (e eventTx) UpdateProfile(p domain.Profile) error {
+	result, err := e.tx.ExecContext(e.ctx, `
+		UPDATE users SET region_code = NULLIF($2::smallint, 0), last_name = NULLIF($3, ''),
+		    first_name = NULLIF($4, ''), patronymic = NULLIF($5, ''),
+		    passport_number = NULLIF($6, ''), registration_code = NULLIF($7, ''),
+		    profile_revision = profile_revision + 1, last_checked_at = NULL
+		WHERE id = $1 AND registered_at IS NOT NULL AND
+		    (COALESCE(region_code, 0), COALESCE(last_name, ''), COALESCE(first_name, ''),
+		     COALESCE(patronymic, ''), COALESCE(passport_number, ''), COALESCE(registration_code, ''))
+		    IS DISTINCT FROM ($2, $3, $4, $5, $6, $7)
+	`, e.accountID, p.Region, p.LastName, p.FirstName, p.Patronymic, p.PassportNumber, p.RegistrationCode)
+	if err != nil {
+		return err
+	}
+	if changed, err := result.RowsAffected(); err != nil || changed == 0 {
+		return err
+	}
+	if _, err := e.tx.ExecContext(e.ctx, `
+		DELETE FROM result_jobs WHERE user_id = $1 AND kind = 'registration'
+	`, e.accountID); err != nil {
+		return err
+	}
+	_, err = e.tx.ExecContext(e.ctx, `
+		INSERT INTO result_jobs (user_id, provider, kind, registration_program, requires_subscription)
+		SELECT u.id, s.provider, 'registration', u.program, TRUE
+		FROM users u JOIN nimro_ready_subscriptions s ON s.user_id = u.id
+		WHERE u.id = $1 LIMIT 1
+	`, e.accountID)
+	return err
 }

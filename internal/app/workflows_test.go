@@ -37,6 +37,7 @@ func (m *memoryRegistration) CompleteRegistration([]string, domain.Exam) error {
 	m.completed = true
 	return nil
 }
+func (m *memoryRegistration) UpdateProfile(p domain.Profile) error { m.state.Profile = p; return nil }
 func (m *memoryRegistration) UpdateSubjects(_ domain.Program, _ int16, subjects []string) error {
 	m.state.Subjects = subjects
 	m.state.Step = "complete"

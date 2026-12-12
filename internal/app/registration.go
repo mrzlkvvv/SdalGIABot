@@ -34,6 +34,7 @@ type EventTx interface {
 	ResultYears() ([]int, error)
 	Results(notification string, year int) ([]ResultRow, error)
 	CompleteRegistration(subjects []string, automatic domain.Exam) error
+	UpdateProfile(domain.Profile) error
 	UpdateSubjects(domain.Program, int16, []string) error
 	Reply(Message) error
 }
@@ -58,6 +59,9 @@ func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
 		if action.Name == OpenResults && action.Value != "" {
 			return showResults(tx, state, event)
 		}
+		if strings.HasPrefix(state.Step, "edit_") {
+			return editProfile(tx, state, event)
+		}
 		if action.Name == ConfirmSubjects || action.Name == SaveSubjects {
 			if state.EditingSubjects != (action.Name == SaveSubjects) {
 				return tx.Reply(Message{Text: "Это меню уже закрыто."})
@@ -72,6 +76,9 @@ func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
 			event.Action = action
 		}
 		if action.Name == "transfer" && state.Step == "complete" && state.Program == domain.Grade9 {
+			if state.Profile.Region != domain.RegionNovosibirsk || state.Profile.FirstName == "" || state.Profile.LastName == "" {
+				return tx.Reply(profileMessage(state))
+			}
 			if state.HasCurrentOGE {
 				return tx.Reply(Message{Text: transferBlocked, Actions: []Action{{Name: "home"}}})
 			}
@@ -298,7 +305,12 @@ func confirmSelection(tx EventTx, state Registration, menuID string) error {
 	electives := state.Program.Electives(state.Subjects)
 	subjects := append(state.Program.RequiredSubjects(), electives...)
 	if state.EditingSubjects {
-		if err := tx.UpdateSubjects(state.Program, state.Profile.Region, subjects); err != nil {
+		// При паузе предметы остаются подписками НИМРО до восстановления региона.
+		region := state.Profile.Region
+		if region == 0 || region == domain.RegionOther {
+			region = domain.RegionNovosibirsk
+		}
+		if err := tx.UpdateSubjects(state.Program, region, subjects); err != nil {
 			return err
 		}
 		state.Subjects = subjects

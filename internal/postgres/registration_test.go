@@ -251,3 +251,97 @@ func TestTransfer(t *testing.T) {
 		})
 	}
 }
+
+func TestProfileDialog(t *testing.T) {
+	for _, grade := range []string{"9", "11"} {
+		t.Run(grade, func(t *testing.T) {
+			store := migratedStore(t)
+			send := dialog(t, store)
+			send("grade", grade, "")
+			send("region", "54", "")
+			send("text", "Иванов", "")
+			send("text", "Иван", "")
+			key, original, replacement := "registration_code", "1234-5678-9012", "0001-2345-6789"
+			if grade == "9" {
+				send("text", "Иванович", "")
+				key, original, replacement = "passport", "000123", "0001234"
+			}
+			menu := send("text", original, "").Actions[0].MenuID
+			send("toggle", "physics", menu)
+			send(app.ConfirmSubjects, "", menu)
+			press := func(msg app.Message, name, value string) app.Message {
+				t.Helper()
+				for _, a := range msg.Actions {
+					if a.Name == name && a.Value == value {
+						return send(name, value, a.MenuID)
+					}
+				}
+				t.Fatalf("missing %s %s in %v", name, value, msg.Actions)
+				return app.Message{}
+			}
+			profile := send("profile", "", "")
+			fields := press(profile, "profile_fields", "")
+			card := press(fields, "field", key)
+			if strings.Contains(card.Text, original) || !strings.Contains(card.Text, "••") {
+				t.Fatal(card)
+			}
+			cleared := press(card, "clear", key)
+			if !strings.Contains(cleared.Text, "приостановлено") {
+				t.Fatal(cleared)
+			}
+			home := send("home", "", "")
+			if !strings.Contains(home.Text, app.ProfileFieldName(key)) || !strings.Contains(home.Text, "Изменить данные") {
+				t.Fatal(home)
+			}
+			change := func(field string) app.Message { return press(send("field", field, ""), "change", field) }
+			change(key)
+			send("start", "", "")
+			invalid := send("text", "123", "")
+			if !strings.Contains(invalid.Text, "Например") {
+				t.Fatal(invalid)
+			}
+			restored := send("text", replacement, "")
+			if !strings.Contains(restored.Text, "активно") || strings.Contains(restored.Text, replacement) {
+				t.Fatal(restored)
+			}
+			if stale := press(card, "clear", key); !strings.Contains(stale.Text, "активно") {
+				t.Fatal(stale)
+			}
+			if grade == "9" {
+				if optional := press(send("field", "patronymic", ""), "clear", "patronymic"); !strings.Contains(optional.Text, "активно") {
+					t.Fatal(optional)
+				}
+			}
+			change("first_name")
+			press(send("text", "123", ""), "field_back", "first_name")
+			if profile = send("profile", "", ""); !strings.Contains(profile.Text, "Имя — Иван\n") {
+				t.Fatal(profile)
+			}
+			change("last_name")
+			if profile = send("text", "Петров", ""); !strings.Contains(profile.Text, "Фамилия — Петров") {
+				t.Fatal(profile)
+			}
+			other := press(change("region"), "set_region", "other")
+			if !strings.Contains(other.Text, "Другой регион") || !strings.Contains(other.Text, "приостановлено") {
+				t.Fatal(other)
+			}
+			edit := send(app.EditSubjects, "", "")
+			send("toggle", "biology", edit.Actions[0].MenuID)
+			press(edit, app.SaveSubjects, "")
+			if job, err := store.ClaimJob(t.Context(), domain.Nimro, time.Minute); err != nil || job != nil {
+				t.Fatal(job, err)
+			}
+			cleared = press(send("field", "region", ""), "clear", "region")
+			if !strings.Contains(cleared.Text, "Укажите регион") {
+				t.Fatal(cleared)
+			}
+			restored = press(change("region"), "set_region", "54")
+			if !strings.Contains(restored.Text, "активно") {
+				t.Fatal(restored)
+			}
+			if list := send("subjects", "", ""); !slices.Equal(list.Subjects, []string{"physics", "biology"}) {
+				t.Fatal(list)
+			}
+		})
+	}
+}

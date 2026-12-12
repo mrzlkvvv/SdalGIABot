@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mrzlkvvv/SdalGIABot/internal/app"
+	"github.com/mrzlkvvv/SdalGIABot/internal/domain"
 )
 
 func migratedStore(t *testing.T) *Store {
@@ -149,5 +150,61 @@ func TestOutboxRollbackOrderAndClaimRecovery(t *testing.T) {
 	}
 	if deleted != 1 {
 		t.Fatalf("deletion count = %d, want 1", deleted)
+	}
+}
+
+func TestProfileRevisionAndScheduling(t *testing.T) {
+	store := migratedStore(t)
+	ctx := t.Context()
+	_, err := store.DB.ExecContext(ctx, `
+		INSERT INTO users (external_id, service, registered_at, first_name, last_name, region_code, program, passport_number, last_checked_at)
+		VALUES (42, 'telegram', now(), 'Иван', 'Иванов', 54, 9, '001234', now());
+		INSERT INTO subscriptions (user_id, exam_type, subject, provider, region_code, expires_at)
+		SELECT id, 'oge', 'physics', 'nimro', 54, ((now() AT TIME ZONE 'UTC') + INTERVAL '1 year') AT TIME ZONE 'UTC' FROM users;
+		INSERT INTO result_jobs (user_id, provider, kind, registration_program)
+		SELECT id, 'nimro', 'registration', program FROM users;
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := store.ClaimJob(ctx, domain.Nimro, time.Minute)
+	if err != nil || old == nil {
+		t.Fatal(old, err)
+	}
+	p := old.Profile
+	save := func(id string) {
+		t.Helper()
+		if err := store.Once(ctx, app.Address{Service: "telegram", ExternalID: 42}, id, func(tx app.EventTx) error { return tx.UpdateProfile(p) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("unchanged")
+	p.PassportNumber = ""
+	save("clear")
+	var paused bool
+	if err := store.DB.GetContext(ctx, &paused, `
+		SELECT profile_revision=1 AND last_checked_at IS NULL AND passport_number IS NULL
+		AND NOT EXISTS (SELECT FROM result_jobs) AND EXISTS (SELECT FROM subscriptions) FROM users
+	`); err != nil || !paused {
+		t.Fatal(paused, err)
+	}
+	p.PassportNumber = "0000123"
+	save("restore")
+	current, err := store.ClaimJob(ctx, domain.Nimro, time.Minute)
+	if err != nil || current == nil || !current.RequiresSubscription || current.Profile.Revision != 2 || current.Profile.PassportNumber != p.PassportNumber {
+		t.Fatal(current, err)
+	}
+	applied, err := store.ForCurrentJob(ctx, *old, time.Now(), func(app.Job, app.ReportTx) error { return errors.New("stale job accepted") })
+	if err != nil || applied {
+		t.Fatal(applied, err)
+	}
+	if _, err := store.DB.ExecContext(ctx, "DELETE FROM subscriptions"); err != nil {
+		t.Fatal(err)
+	}
+	p.FirstName = "Пётр"
+	save("no subscriptions")
+	var count int
+	if err := store.DB.GetContext(ctx, &count, "SELECT count(*) FROM result_jobs"); err != nil || count != 0 {
+		t.Fatal(count, err)
 	}
 }

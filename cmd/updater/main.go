@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -23,18 +22,16 @@ import (
 func main() {
 	probe := flag.Bool("healthcheck", false, "check local readiness")
 	flag.Parse()
-	logger := logging.New("updater")
 	if *probe {
 		if err := service.Check(healthPort()); err != nil {
-			logger.Error("healthcheck failed", "error", err)
+			logging.New("updater").Error("healthcheck failed", "error", err)
 			os.Exit(1)
 		}
 		return
 	}
-	if err := service.Run(30*time.Second, func(intake, work context.Context) error {
-		return run(intake, work, logger)
+	if err := logging.Run("updater", func() error {
+		return service.Run(30*time.Second, run)
 	}); err != nil {
-		logger.Error("updater stopped", "error", err)
 		os.Exit(1)
 	}
 }
@@ -46,7 +43,7 @@ func healthPort() string {
 	return "8081"
 }
 
-func run(intake, work context.Context, logger *slog.Logger) error {
+func run(intake, work context.Context) error {
 	dsn := os.Getenv("DATABASE_DSN")
 	if dsn == "" {
 		return errors.New("DATABASE_DSN is required")
@@ -67,7 +64,6 @@ func run(intake, work context.Context, logger *slog.Logger) error {
 	updater.Leadership = store
 	updater.Reports.Store = store
 	updater.Providers = []app.Provider{&nimro.Client{}}
-	updater.Logger = logger
 	return serveUpdater(intake, work, store, updater)
 }
 

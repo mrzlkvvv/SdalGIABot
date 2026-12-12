@@ -1,13 +1,16 @@
 package telegram
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,13 +30,17 @@ func (i *testInbox) ApplyOnce(_ context.Context, e app.Event) error {
 }
 
 func TestPollCommitAndEdit(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(previous)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/getUpdates":
 			switch r.URL.Query().Get("offset") {
 			case "0":
-				_, _ = fmt.Fprint(w, `{"ok":true,"result":[{"update_id":9,"message":{"chat":{"type":"group","id":-1},"text":"/start"}},{"update_id":10,"message":{"chat":{"type":"private","id":42},"text":"/start"}}]}`)
-			case "11":
+				_, _ = fmt.Fprint(w, `{"ok":true,"result":[{"update_id":9,"message":{"chat":{"type":"group","id":-1},"text":"/start"}},{"update_id":10,"message":{"chat":{"type":"private","id":42},"text":"/start"}},{"update_id":11,"message":{"chat":{"type":"private","id":42},"caption":"Подпись","document":{"file_id":"attachment","file_name":"report.pdf"}}}]}`)
+			case "12":
 				_, _ = fmt.Fprint(w, `{"ok":true,"result":[{"update_id":12,"callback_query":{"from":{"id":42},"message":{"date":1,"message_id":88,"chat":{"type":"private","id":42}},"data":"toggle|math|menu"}}]}`)
 			default:
 				t.Errorf("offset %v", r.URL)
@@ -58,15 +65,23 @@ func TestPollCommitAndEdit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	err = c.Receive(ctx, inbox)
-	if err == nil || err.Error() != "commit failed" || len(inbox.events) != 2 || inbox.events[0].Action.Name != "start" {
+	if err == nil || err.Error() != "commit failed" || len(inbox.events) != 3 || inbox.events[0].Action.Name != "start" {
 		t.Fatalf("%v %v", inbox.events, err)
 	}
-	e := inbox.events[1]
+	e := inbox.events[2]
 	if e.MessageID != 88 || e.Action.Value != "math" || e.Action.MenuID != "menu" {
 		t.Fatal(e)
 	}
 	if err := c.Send(ctx, e.Sender, app.Message{EditID: e.MessageID, Text: "Выберите предметы", Subjects: []string{"math"}, Actions: []app.Action{e.Action}}); err != nil {
 		t.Fatal(err)
+	}
+	for _, want := range []string{`"user_id":42`, `"text":"/start"`, `"caption":"Подпись"`, `"file_name":"report.pdf"`, `"action":"toggle"`, `"outcome":"committed"`, `"outcome":"failed"`, `"outcome":"sent"`, `Выберите предметы\n\nВыбрано · Математика`} {
+		if !strings.Contains(logs.String(), want) {
+			t.Fatalf("missing %s in %s", want, logs.String())
+		}
+	}
+	if strings.Contains(logs.String(), "123:test") || strings.Contains(logs.String(), `"user_id":-1`) {
+		t.Fatal(logs.String())
 	}
 }
 

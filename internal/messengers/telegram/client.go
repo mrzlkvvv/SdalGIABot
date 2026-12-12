@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -72,9 +73,17 @@ func (c *Client) Receive(ctx context.Context, inbox app.Inbox) error {
 				return nil
 			}
 			if event, ok := decode(update); ok {
+				log := slog.With("user_id", event.Sender.ExternalID, "update_id", event.ID, "action", event.Action.Name)
+				if q := update.CallbackQuery; q != nil {
+					log.Info("telegram callback", "data", q.Data, "message_id", event.MessageID)
+				} else {
+					log.Info("telegram incoming", "message", update.Message)
+				}
 				if err := inbox.ApplyOnce(ctx, event); err != nil {
+					log.Error("telegram processing", "outcome", "failed")
 					return err
 				}
+				log.Info("telegram processing", "outcome", "committed")
 			}
 			offset = update.ID + 1
 			if q := update.CallbackQuery; q != nil {
@@ -156,8 +165,22 @@ func decode(u models.Update) (app.Event, bool) {
 	return e, true
 }
 
-func (c *Client) Send(ctx context.Context, recipient app.Address, message app.Message) error {
+func (c *Client) Send(ctx context.Context, recipient app.Address, message app.Message) (sendErr error) {
 	text, markup := render(message)
+	defer func() {
+		// Ошибка транспорта может содержать URL с токеном бота.
+		status := "sent"
+		var limit *app.RetryAfter
+		switch {
+		case errors.Is(sendErr, app.ErrBlocked):
+			status = "blocked"
+		case errors.As(sendErr, &limit):
+			status = "rate_limited"
+		case sendErr != nil:
+			status = "failed"
+		}
+		slog.Info("telegram outgoing", "user_id", recipient.ExternalID, "text", text, "markup", markup, "edit_id", message.EditID, "outcome", status)
+	}()
 	if message.EditID != 0 {
 		_, err := c.API.EditMessageText(ctx, &tgbot.EditMessageTextParams{ChatID: recipient.ExternalID, MessageID: message.EditID, Text: text, ReplyMarkup: markup})
 		if err == nil || strings.Contains(err.Error(), "message is not modified") {

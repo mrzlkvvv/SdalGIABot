@@ -184,9 +184,10 @@ func (u Updater) process(work context.Context, provider Provider, logger *slog.L
 	ctx, cancel := context.WithTimeout(work, queueTimeout)
 	defer cancel()
 	if retryErr := u.Queue.RetryJob(ctx, job, retryAt); retryErr != nil {
+		logger.Error("provider retry failed", "error", err, "retry_error", retryErr, "applied", false)
 		return errors.Join(err, retryErr)
 	}
-	logger.Warn("provider job deferred", "error", err, "retry_at", retryAt)
+	logger.Warn("provider job deferred", "applied", false, "error", err, "retry_at", retryAt)
 	return nil
 }
 

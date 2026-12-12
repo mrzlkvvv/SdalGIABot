@@ -18,6 +18,28 @@ const (
 	Essay     Exam = "final_essay"
 )
 
+func (p Program) MainExam() Exam {
+	switch p {
+	case Grade9:
+		return OGE
+	case Grade11:
+		return EGE
+	default:
+		return ""
+	}
+}
+
+func (e Exam) AutomaticSubject() string {
+	switch e {
+	case Interview:
+		return "interview"
+	case Essay:
+		return "essay"
+	default:
+		return ""
+	}
+}
+
 type Profile struct {
 	AccountID                        string
 	Revision                         int64
@@ -33,6 +55,16 @@ type Subscription struct {
 	Subject                             string
 	Region                              int16
 	CreatedAt, ExpiresAt, NextAttemptAt time.Time
+}
+
+// SubscriptionExpiry возвращает календарную годовщину подписки в UTC.
+func SubscriptionExpiry(createdAt time.Time) time.Time {
+	start := createdAt.UTC()
+	expiry := start.AddDate(1, 0, 0)
+	if expiry.Month() != start.Month() {
+		return expiry.AddDate(0, 0, -1)
+	}
+	return expiry
 }
 
 // A nil value distinguishes a missing field from a zero score or an unsuccessful exam.

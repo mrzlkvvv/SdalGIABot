@@ -51,6 +51,7 @@ type Updater struct {
 	Reports       Reports
 	Providers     []Provider
 	Logger        *slog.Logger
+	OnProgress    func()
 	RetryInterval time.Duration
 }
 
@@ -89,6 +90,9 @@ func (u Updater) runProvider(intake, work context.Context, provider Provider) {
 		if err != nil && intake.Err() == nil {
 			logger.Error("provider cycle stopped", "error", err)
 		}
+		if err == nil && u.OnProgress != nil {
+			u.OnProgress()
+		}
 		if !waitForWork(intake, time.Second) {
 			return
 		}
@@ -112,6 +116,9 @@ func (u Updater) dispatch(intake, work context.Context, provider Provider, logge
 		}
 		if intake.Err() != nil {
 			return nil
+		}
+		if u.OnProgress != nil {
+			u.OnProgress()
 		}
 		if job == nil {
 			nextStart = time.Now().Add(500 * time.Millisecond)

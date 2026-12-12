@@ -147,3 +147,27 @@ func TestMainKeyboard(t *testing.T) {
 		}
 	}
 }
+
+func TestSubjectEditButtons(t *testing.T) {
+	for _, tc := range []struct{ name, label string }{
+		{app.EditSubjects, "Изменить предметы"}, {app.SaveSubjects, "Сохранить"}, {app.CancelSubjects, "Отмена"},
+	} {
+		action := app.Action{Name: tc.name, MenuID: "01234567-89ab-cdef-0123-456789abcdef"}
+		_, markup := render(app.Message{Actions: []app.Action{action}})
+		keyboard, ok := markup.(*models.InlineKeyboardMarkup)
+		if !ok || len(keyboard.InlineKeyboard) != 1 {
+			t.Fatal(markup)
+		}
+		button := keyboard.InlineKeyboard[0][0]
+		if button.Text != tc.label || len(button.CallbackData) > 64 {
+			t.Fatal(button)
+		}
+		q := &models.CallbackQuery{Data: button.CallbackData}
+		q.From.ID = 42
+		q.Message.Message = &models.Message{Chat: models.Chat{ID: 42, Type: models.ChatTypePrivate}}
+		e, ok := decode(models.Update{CallbackQuery: q})
+		if !ok || e.Action != action {
+			t.Fatal(e)
+		}
+	}
+}

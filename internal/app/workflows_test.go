@@ -37,6 +37,12 @@ func (m *memoryRegistration) CompleteRegistration([]string, domain.Exam) error {
 	m.completed = true
 	return nil
 }
+func (m *memoryRegistration) UpdateSubjects(_ domain.Program, _ int16, subjects []string) error {
+	m.state.Subjects = subjects
+	m.state.Step = "complete"
+	m.state.EditingSubjects = false
+	return nil
+}
 func (m *memoryRegistration) Reply(msg Message) error { m.replies = append(m.replies, msg); return nil }
 
 func TestEmptySelectionAndRepeatedConfirmation(t *testing.T) {

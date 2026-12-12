@@ -54,7 +54,11 @@ func render(msg app.Message) (string, models.ReplyMarkup) {
 		switch a.Name {
 		case "transfer":
 			label = "Теперь сдаю ЕГЭ"
-		case "cancel_transfer":
+		case app.EditSubjects:
+			label = "Изменить предметы"
+		case app.SaveSubjects:
+			label = "Сохранить"
+		case "cancel_transfer", app.CancelSubjects:
 			label = "Отмена"
 		case "home":
 			label = "На главную"

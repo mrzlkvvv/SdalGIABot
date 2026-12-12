@@ -144,6 +144,38 @@ func (e eventTx) CompleteRegistration(subjects []string, automatic domain.Exam) 
 	return err
 }
 
+func (e eventTx) UpdateSubjects(program domain.Program, region int16, subjects []string) error {
+	provider, ok := domain.ProviderFor(region, program)
+	if !ok {
+		return fmt.Errorf("no provider for region %d and program %d", region, program)
+	}
+	var startedAt time.Time
+	if err := e.tx.GetContext(e.ctx, &startedAt, "SELECT CURRENT_TIMESTAMP"); err != nil {
+		return err
+	}
+	exam := program.MainExam()
+	if _, err := e.tx.ExecContext(e.ctx, `
+		DELETE FROM subscriptions WHERE user_id = $1 AND exam_type = $2 AND NOT (subject = ANY($3::text[]))
+	`, e.accountID, exam, subjects); err != nil {
+		return err
+	}
+
+	// Сравниваем с прежним выбором, чтобы не восстановить завершённые подписки.
+	if _, err := e.tx.ExecContext(e.ctx, `
+		INSERT INTO subscriptions (user_id, exam_type, subject, provider, region_code, expires_at)
+		SELECT r.user_id, $2, selected.subject, $4, $5, $6
+		FROM registrations r CROSS JOIN unnest($3::text[]) AS selected(subject)
+		WHERE r.user_id = $1 AND NOT (selected.subject = ANY(r.confirmed_subjects))
+	`, e.accountID, exam, subjects, provider, region, domain.SubscriptionExpiry(startedAt)); err != nil {
+		return err
+	}
+	_, err := e.tx.ExecContext(e.ctx, `
+		UPDATE registrations SET step = 'complete', program = NULL, subject_menu = NULL,
+		subject_draft = '{}', editing_subjects = FALSE, confirmed_subjects = $2 WHERE user_id = $1
+	`, e.accountID, subjects)
+	return err
+}
+
 func (e eventTx) Reply(message app.Message) error {
 	return enqueueMessage(e.ctx, e.tx, e.accountID, message)
 }
@@ -160,10 +192,10 @@ func (e eventTx) SaveRegistration(s app.Registration) (app.Registration, error) 
 		return s, err
 	}
 	err = e.tx.GetContext(e.ctx, &s.MenuID, `
-		UPDATE registrations SET step = $2, program = NULLIF($3::smallint, 0), subject_draft = $4, transfer_code = NULLIF($6, ''),
+		UPDATE registrations SET step = $2, program = NULLIF($3::smallint, 0), subject_draft = $4, editing_subjects = $7, transfer_code = NULLIF($6, ''),
 		    subject_menu = CASE WHEN $2 = 'subjects' THEN COALESCE(NULLIF($5, '')::uuid, gen_random_uuid()) END
 		WHERE user_id = $1 RETURNING COALESCE(subject_menu::text, '')
-	`, e.accountID, s.Step, s.Program, s.Subjects, s.MenuID, s.TransferCode)
+	`, e.accountID, s.Step, s.Program, s.Subjects, s.MenuID, s.TransferCode, s.EditingSubjects)
 	return s, err
 }
 

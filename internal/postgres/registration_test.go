@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -117,6 +118,54 @@ func TestRegistrationDialog(t *testing.T) {
 			if len(subjects.Subjects) == 0 || subjects.Subjects[0] != "physics" {
 				t.Fatal(subjects)
 			}
+			if subjects.Actions[0].Name != app.EditSubjects {
+				t.Fatal(subjects)
+			}
+			edit := send(app.EditSubjects, "", "")
+			if !slices.Equal(edit.Subjects, subjects.Subjects) {
+				t.Fatal(edit)
+			}
+			id := edit.Actions[0].MenuID
+			send("toggle", "physics", id)
+			cancelled := send(app.CancelSubjects, "", id)
+			if !slices.Equal(cancelled.Subjects, subjects.Subjects) {
+				t.Fatal(cancelled)
+			}
+			edit = send(app.EditSubjects, "", "")
+			current = edit.Actions[0].MenuID
+			stale := send(app.SaveSubjects, "", id)
+			if !strings.Contains(stale.Text, "закрыто") {
+				t.Fatal(stale)
+			}
+			send("toggle", "physics", current)
+			if grade == "9" {
+				warning := send(app.SaveSubjects, "", current)
+				if !strings.Contains(warning.Text, "хотя бы один") {
+					t.Fatal(warning)
+				}
+			}
+			send("toggle", "biology", current)
+			var retained string
+			const snapshot = `SELECT string_agg(id::text || expires_at::text, ',' ORDER BY subject)
+                FROM subscriptions WHERE subject NOT IN ('physics','biology')`
+			if err := store.DB.GetContext(ctx, &retained, snapshot); err != nil {
+				t.Fatal(err)
+			}
+			saved := send(app.SaveSubjects, "", current)
+			if slices.Contains(saved.Subjects, "physics") || !slices.Contains(saved.Subjects, "biology") {
+				t.Fatal(saved)
+			}
+			if list := send("subjects", "", ""); !slices.Equal(list.Subjects, saved.Subjects) {
+				t.Fatal(list)
+			}
+			var unchanged bool
+			if err := store.DB.GetContext(ctx, &unchanged, `SELECT (`+snapshot+`)= $1
+                AND EXISTS (SELECT FROM subscriptions WHERE subject='biology')
+                AND NOT EXISTS (SELECT FROM subscriptions WHERE subject='physics')
+                AND NOT EXISTS (SELECT FROM result_jobs WHERE kind='registration')`, retained); err != nil || !unchanged {
+				t.Fatalf("unexpected subscriptions or jobs after edit: %v", err)
+			}
+
 		})
 	}
 }

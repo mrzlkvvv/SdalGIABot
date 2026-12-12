@@ -17,11 +17,15 @@ type ResultRow struct {
 	Passed *bool
 }
 
+func subjectList(s Registration) Message {
+	return Message{Text: "Ваши предметы\n" + automaticNote(s.Program), Subjects: s.Program.Electives(s.Subjects), Actions: []Action{{Name: EditSubjects}, {Name: "home"}}}
+}
+
 func navigate(tx EventTx, s Registration, event Event) error {
 	back := []Action{{Name: "home"}}
 	switch event.Action.Name {
 	case "subjects":
-		return tx.Reply(Message{Text: "Ваши предметы\n" + automaticNote(s.Program), Subjects: s.Program.Electives(s.Subjects), Actions: back})
+		return tx.Reply(subjectList(s))
 	case "profile":
 		p := s.Profile
 		name := strings.TrimSpace(strings.Join([]string{p.LastName, p.FirstName, p.Patronymic}, " "))

@@ -9,7 +9,12 @@ import (
 	"github.com/mrzlkvvv/SdalGIABot/internal/domain"
 )
 
-const ConfirmSubjects = "confirm_subjects"
+const (
+	ConfirmSubjects = "confirm_subjects"
+	EditSubjects    = "edit_subjects"
+	SaveSubjects    = "save_subjects"
+	CancelSubjects  = "cancel_subjects"
+)
 
 type Registration struct {
 	Profile                                domain.Profile
@@ -29,6 +34,7 @@ type EventTx interface {
 	ResultYears() ([]int, error)
 	Results(notification string, year int) ([]ResultRow, error)
 	CompleteRegistration(subjects []string, automatic domain.Exam) error
+	UpdateSubjects(domain.Program, int16, []string) error
 	Reply(Message) error
 }
 
@@ -52,8 +58,18 @@ func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
 		if action.Name == OpenResults && action.Value != "" {
 			return showResults(tx, state, event)
 		}
-		if action.Name == ConfirmSubjects {
-			return confirmRegistration(tx, state, action.MenuID)
+		if action.Name == ConfirmSubjects || action.Name == SaveSubjects {
+			if state.EditingSubjects != (action.Name == SaveSubjects) {
+				return tx.Reply(Message{Text: "Это меню уже закрыто."})
+			}
+			return confirmSelection(tx, state, action.MenuID)
+		}
+		if action.Name == CancelSubjects {
+			if !state.EditingSubjects || action.MenuID == "" || action.MenuID != state.MenuID {
+				return tx.Reply(Message{Text: "Это меню уже закрыто."})
+			}
+			action = Action{Name: "subjects"}
+			event.Action = action
 		}
 		if action.Name == "transfer" && state.Step == "complete" && state.Program == domain.Grade9 {
 			if state.HasCurrentOGE {
@@ -67,13 +83,13 @@ func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
 			}
 			return tx.Reply(prompt(state))
 		}
-		if state.Step == "transfer_code" || state.TransferCode != "" {
+		if state.Step == "transfer_code" || state.TransferCode != "" || state.EditingSubjects {
 			switch action.Name {
 			case "cancel_transfer", "profile", "home", "subjects", "years":
-				if action.Name == "cancel_transfer" && action.MenuID != state.MenuID {
+				if action.Name == "cancel_transfer" && (state.EditingSubjects || action.MenuID != state.MenuID) {
 					return tx.Reply(Message{Text: "Это меню уже закрыто."})
 				}
-				state, err = cancelTransfer(tx)
+				state, err = discardDraft(tx)
 				if err != nil {
 					return err
 				}
@@ -84,10 +100,12 @@ func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
 			}
 		}
 		if state.Step == "complete" {
-			return navigate(tx, state, event)
-		}
-		if state.EditingSubjects {
-			return tx.Reply(Message{Text: "Это меню уже закрыто."})
+			if action.Name != EditSubjects {
+				return navigate(tx, state, event)
+			}
+			state.Step = "subjects"
+			state.EditingSubjects = true
+			state.Subjects = state.Program.Electives(state.Subjects)
 		}
 		if state.Step == "subjects" && action.Name != "toggle" {
 			state.MenuID = ""
@@ -237,6 +255,10 @@ func prompt(s Registration) Message {
 			}
 			msg.Actions = append(msg.Actions, Action{Name: "toggle", Value: subject.Key, MenuID: s.MenuID})
 		}
+		if s.EditingSubjects {
+			msg.Actions = append(msg.Actions, Action{Name: SaveSubjects, MenuID: s.MenuID}, Action{Name: CancelSubjects, MenuID: s.MenuID})
+			return msg
+		}
 		msg.Actions = append(msg.Actions, Action{Name: ConfirmSubjects, MenuID: s.MenuID})
 		if s.TransferCode != "" {
 			msg.Actions = append(msg.Actions, Action{Name: "cancel_transfer", MenuID: s.MenuID})
@@ -252,12 +274,12 @@ func automaticNote(program domain.Program) string {
 	return "Автоматически добавлены русский язык, математика и итоговое собеседование."
 }
 
-func confirmRegistration(tx EventTx, state Registration, menuID string) error {
-	if state.Step != "subjects" || state.EditingSubjects || menuID == "" || state.MenuID != menuID {
+func confirmSelection(tx EventTx, state Registration, menuID string) error {
+	if state.Step != "subjects" || menuID == "" || state.MenuID != menuID {
 		return tx.Reply(Message{Text: "Это меню уже закрыто."})
 	}
 	if state.TransferCode != "" && state.HasCurrentOGE {
-		if _, err := cancelTransfer(tx); err != nil {
+		if _, err := discardDraft(tx); err != nil {
 			return err
 		}
 		return tx.Reply(Message{Text: transferBlocked, Actions: []Action{{Name: "home"}}})
@@ -275,6 +297,13 @@ func confirmRegistration(tx EventTx, state Registration, menuID string) error {
 	}
 	electives := state.Program.Electives(state.Subjects)
 	subjects := append(state.Program.RequiredSubjects(), electives...)
+	if state.EditingSubjects {
+		if err := tx.UpdateSubjects(state.Program, state.Profile.Region, subjects); err != nil {
+			return err
+		}
+		state.Subjects = subjects
+		return tx.Reply(subjectList(state))
+	}
 	if err := tx.CompleteRegistration(subjects, automatic); err != nil {
 		return err
 	}
@@ -283,7 +312,7 @@ func confirmRegistration(tx EventTx, state Registration, menuID string) error {
 
 const transferBlocked = "За этот год уже есть результаты ОГЭ. Вы сможете выбрать ЕГЭ со следующего года."
 
-func cancelTransfer(tx EventTx) (Registration, error) {
+func discardDraft(tx EventTx) (Registration, error) {
 	if _, err := tx.SaveRegistration(Registration{Step: "complete", Subjects: []string{}}); err != nil {
 		return Registration{}, err
 	}

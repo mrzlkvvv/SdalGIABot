@@ -15,25 +15,7 @@ func TestRegistrationDialog(t *testing.T) {
 		t.Run(grade, func(t *testing.T) {
 			store := migratedStore(t)
 			ctx := t.Context()
-			seq := 0
-			send := func(name, value, menu string) app.Message {
-				t.Helper()
-				seq++
-				e := app.Event{ID: strconv.Itoa(seq), Sender: app.Address{Service: "telegram", ExternalID: 42}, Action: app.Action{Name: name, Value: value, MenuID: menu}}
-				for range 2 {
-					if err := (app.Conversation{Store: store}).ApplyOnce(ctx, e); err != nil {
-						t.Fatal(err)
-					}
-				}
-				d, err := store.ClaimDelivery(ctx, "telegram", time.Minute)
-				if err != nil || d == nil {
-					t.Fatalf("delivery %v: %v", d, err)
-				}
-				if err := store.MarkSent(ctx, *d); err != nil {
-					t.Fatal(err)
-				}
-				return d.Message
-			}
+			send := dialog(t, store)
 			send("start", "", "")
 			send("grade", grade, "")
 			send("region", "other", "")
@@ -134,6 +116,88 @@ func TestRegistrationDialog(t *testing.T) {
 			subjects := send("subjects", "", "")
 			if len(subjects.Subjects) == 0 || subjects.Subjects[0] != "physics" {
 				t.Fatal(subjects)
+			}
+		})
+	}
+}
+
+func dialog(t *testing.T, store *Store) func(string, string, string) app.Message {
+	ctx := t.Context()
+	seq := 0
+	return func(name, value, menu string) app.Message {
+		t.Helper()
+		seq++
+		e := app.Event{ID: strconv.Itoa(seq), Sender: app.Address{Service: "telegram", ExternalID: 42}, Action: app.Action{Name: name, Value: value, MenuID: menu}}
+		for range 2 {
+			if err := (app.Conversation{Store: store}).ApplyOnce(ctx, e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		d, err := store.ClaimDelivery(ctx, "telegram", time.Minute)
+		if err != nil || d == nil {
+			t.Fatalf("delivery %v: %v", d, err)
+		}
+		if err := store.MarkSent(ctx, *d); err != nil {
+			t.Fatal(err)
+		}
+		return d.Message
+	}
+
+}
+
+func TestTransfer(t *testing.T) {
+	for _, blocked := range []bool{false, true} {
+		t.Run(strconv.FormatBool(blocked), func(t *testing.T) {
+			store := migratedStore(t)
+			ctx := t.Context()
+			send := dialog(t, store)
+			send("grade", "9", "")
+			send("region", "54", "")
+			send("text", "Иванов", "")
+			send("text", "Иван", "")
+			send("skip", "", "")
+			menu := send("text", "001234", "").Actions[0].MenuID
+			send("toggle", "physics", menu)
+			send(app.ConfirmSubjects, "", menu)
+			profile := send("profile", "", "")
+			if !strings.Contains(profile.Text, "Автоматическое обновление результатов активно") || profile.Actions[0].Name != "transfer" {
+				t.Fatal(profile)
+			}
+			send("transfer", "", "")
+			menu = send("text", "1234-5678-9012", "").Actions[0].MenuID
+			send("cancel_transfer", "", menu)
+			send("transfer", "", "")
+			menu = send("text", "1234-5678-9012", "").Actions[0].MenuID
+			send("toggle", "math_profile", menu)
+			year := time.Now().UTC().Add(7 * time.Hour).Year()
+			if !blocked {
+				year--
+			}
+			_, err := store.DB.ExecContext(ctx, `
+ WITH saved AS (
+ INSERT INTO annual_programs(user_id,year,program) SELECT id,$1,program FROM users RETURNING *
+ )
+ INSERT INTO results(user_id,year,program,exam_type,subject,provider_subject,score,grade,received_at)
+ SELECT user_id,year,program,'oge','math','Математика',20,4,now() FROM saved`, year)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reply := send(app.ConfirmSubjects, "", menu)
+			var ok bool
+			if blocked {
+				if !strings.Contains(reply.Text, "следующего года") {
+					t.Fatal(reply)
+				}
+				err = store.DB.GetContext(ctx, &ok, `SELECT program=9 AND passport_number='001234' AND registration_code IS NULL FROM users`)
+			} else {
+				err = store.DB.GetContext(ctx, &ok, `
+ SELECT program=11 AND passport_number IS NULL AND registration_code='1234-5678-9012'
+ AND profile_revision=1 AND (SELECT count(*) FROM results)=1
+ AND (SELECT array_agg(subject ORDER BY subject) FROM subscriptions)=ARRAY['essay','math_profile','russian']
+ AND (SELECT registration_program FROM result_jobs)=11 FROM users`)
+			}
+			if err != nil || !ok {
+				t.Fatalf("transfer: %v %v %v", ok, err, reply)
 			}
 		})
 	}

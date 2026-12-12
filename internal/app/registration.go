@@ -12,12 +12,13 @@ import (
 const ConfirmSubjects = "confirm_subjects"
 
 type Registration struct {
-	Profile                       domain.Profile
-	Checked                       bool
-	Step, MenuID                  string
-	EditingSubjects, Transferring bool
-	Program                       domain.Program
-	Subjects                      []string
+	Profile                                domain.Profile
+	Checked                                bool
+	Step, MenuID                           string
+	EditingSubjects, Active, HasCurrentOGE bool
+	TransferCode                           string
+	Program                                domain.Program
+	Subjects                               []string
 }
 
 // EventTx работает с заблокированным аккаунтом. CompleteRegistration сохраняет
@@ -54,10 +55,38 @@ func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
 		if action.Name == ConfirmSubjects {
 			return confirmRegistration(tx, state, action.MenuID)
 		}
+		if action.Name == "transfer" && state.Step == "complete" && state.Program == domain.Grade9 {
+			if state.HasCurrentOGE {
+				return tx.Reply(Message{Text: transferBlocked, Actions: []Action{{Name: "home"}}})
+			}
+			state.Step = "transfer_code"
+			state.Program = 0
+			state.Subjects = []string{}
+			if _, err := tx.SaveRegistration(state); err != nil {
+				return err
+			}
+			return tx.Reply(prompt(state))
+		}
+		if state.Step == "transfer_code" || state.TransferCode != "" {
+			switch action.Name {
+			case "cancel_transfer", "profile", "home", "subjects", "years":
+				if action.Name == "cancel_transfer" && action.MenuID != state.MenuID {
+					return tx.Reply(Message{Text: "Это меню уже закрыто."})
+				}
+				state, err = cancelTransfer(tx)
+				if err != nil {
+					return err
+				}
+				if action.Name == "cancel_transfer" {
+					event.Action = Action{Name: "profile"}
+				}
+				return navigate(tx, state, event)
+			}
+		}
 		if state.Step == "complete" {
 			return navigate(tx, state, event)
 		}
-		if state.EditingSubjects || state.Transferring {
+		if state.EditingSubjects {
 			return tx.Reply(Message{Text: "Это меню уже закрыто."})
 		}
 		if state.Step == "subjects" && action.Name != "toggle" {
@@ -149,11 +178,16 @@ func advance(s *Registration, a Action) string {
 		}
 		s.Profile.PassportNumber = value
 		s.Step = "subjects"
-	case "registration_code":
+	case "registration_code", "transfer_code":
 		if a.Name != "text" || !code.MatchString(value) {
 			return "Проверьте цифры и дефисы."
 		}
-		s.Profile.RegistrationCode = value
+		if s.Step == "transfer_code" {
+			s.TransferCode = value
+			s.Program = domain.Grade11
+		} else {
+			s.Profile.RegistrationCode = value
+		}
 		s.Step = "subjects"
 	case "subjects":
 		if a.Name != "toggle" || a.MenuID == "" || a.MenuID != s.MenuID {
@@ -187,6 +221,8 @@ func prompt(s Registration) Message {
 		return Message{Text: "Введите отчество или пропустите этот шаг, если его нет.", Actions: []Action{{Name: "skip"}}}
 	case "passport":
 		return Message{Text: "Введите номер паспорта без серии."}
+	case "transfer_code":
+		return Message{Text: "Введите код регистрации из уведомления о ЕГЭ.\nНапример, 1234-5678-9012.\n\nПосле подтверждения подписки ОГЭ заменятся подписками ЕГЭ. Результаты прошлых лет сохранятся.", Actions: []Action{{Name: "cancel_transfer"}}}
 	case "registration_code":
 		return Message{Text: "Введите код регистрации из уведомления о ЕГЭ.\nНапример, 1234-5678-9012."}
 	default:
@@ -202,6 +238,9 @@ func prompt(s Registration) Message {
 			msg.Actions = append(msg.Actions, Action{Name: "toggle", Value: subject.Key, MenuID: s.MenuID})
 		}
 		msg.Actions = append(msg.Actions, Action{Name: ConfirmSubjects, MenuID: s.MenuID})
+		if s.TransferCode != "" {
+			msg.Actions = append(msg.Actions, Action{Name: "cancel_transfer", MenuID: s.MenuID})
+		}
 		return msg
 	}
 }
@@ -214,8 +253,14 @@ func automaticNote(program domain.Program) string {
 }
 
 func confirmRegistration(tx EventTx, state Registration, menuID string) error {
-	if state.Step != "subjects" || state.EditingSubjects || state.Transferring || menuID == "" || state.MenuID != menuID {
+	if state.Step != "subjects" || state.EditingSubjects || menuID == "" || state.MenuID != menuID {
 		return tx.Reply(Message{Text: "Это меню уже закрыто."})
+	}
+	if state.TransferCode != "" && state.HasCurrentOGE {
+		if _, err := cancelTransfer(tx); err != nil {
+			return err
+		}
+		return tx.Reply(Message{Text: transferBlocked, Actions: []Action{{Name: "home"}}})
 	}
 	switch err := domain.ValidateSelection(state.Program, state.Subjects); err {
 	case nil:
@@ -234,4 +279,13 @@ func confirmRegistration(tx EventTx, state Registration, menuID string) error {
 		return err
 	}
 	return tx.Reply(Message{MainMenu: true, Text: "Первая проверка в очереди.\n" + automaticNote(state.Program), Subjects: electives})
+}
+
+const transferBlocked = "За этот год уже есть результаты ОГЭ. Вы сможете выбрать ЕГЭ со следующего года."
+
+func cancelTransfer(tx EventTx) (Registration, error) {
+	if _, err := tx.SaveRegistration(Registration{Step: "complete", Subjects: []string{}}); err != nil {
+		return Registration{}, err
+	}
+	return tx.Registration()
 }

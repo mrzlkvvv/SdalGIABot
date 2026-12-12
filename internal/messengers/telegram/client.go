@@ -127,7 +127,7 @@ func decode(u models.Update) (app.Event, bool) {
 			return e, false
 		}
 		switch parts[0] {
-		case "grade", "region", "skip", "toggle", "home", "years", "year", "next", "prev", app.ConfirmSubjects, app.OpenResults:
+		case "transfer", "cancel_transfer", "grade", "region", "skip", "toggle", "home", "years", "year", "next", "prev", app.ConfirmSubjects, app.OpenResults:
 			e.Action = app.Action{Name: parts[0], Value: parts[1], MenuID: parts[2]}
 		default:
 			return e, false

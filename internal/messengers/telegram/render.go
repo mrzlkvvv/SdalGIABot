@@ -52,6 +52,10 @@ func render(msg app.Message) (string, models.ReplyMarkup) {
 		var label string
 		paired := false
 		switch a.Name {
+		case "transfer":
+			label = "Теперь сдаю ЕГЭ"
+		case "cancel_transfer":
+			label = "Отмена"
 		case "home":
 			label = "На главную"
 		case "years":

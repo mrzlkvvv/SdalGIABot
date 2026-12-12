@@ -26,10 +26,20 @@ func navigate(tx EventTx, s Registration, event Event) error {
 		p := s.Profile
 		name := strings.TrimSpace(strings.Join([]string{p.LastName, p.FirstName, p.Patronymic}, " "))
 		text := fmt.Sprintf("%s\n%d-й класс · Новосибирская область", name, s.Program)
-		if s.Checked {
-			text += "\nПервая проверка выполнена."
+		number, label := p.PassportNumber, "Номер паспорта"
+		if s.Program == domain.Grade11 {
+			number, label = p.RegistrationCode, "Код регистрации"
+		}
+		if len(number) > 4 {
+			text += "\n" + label + " — ••" + number[len(number)-4:]
+		}
+		if s.Active {
+			text += "\n\n🟢 Автоматическое обновление результатов активно"
 		} else {
-			text += "\nПервая проверка в очереди."
+			text += "\n\nАвтоматическое обновление результатов приостановлено"
+		}
+		if s.Program == domain.Grade9 {
+			back = append([]Action{{Name: "transfer"}}, back...)
 		}
 		return tx.Reply(Message{Text: text, Actions: back})
 	case "years":

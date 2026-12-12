@@ -25,7 +25,8 @@ type Registration struct {
 type EventTx interface {
 	Registration() (Registration, error)
 	SaveRegistration(Registration) (Registration, error)
-	Results(notification string) ([]ResultRow, error)
+	ResultYears() ([]int, error)
+	Results(notification string, year int) ([]ResultRow, error)
 	CompleteRegistration(subjects []string, automatic domain.Exam) error
 	Reply(Message) error
 }
@@ -48,13 +49,13 @@ func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
 		}
 		action := event.Action
 		if action.Name == OpenResults && action.Value != "" {
-			return showResults(tx, state, action.Value)
+			return showResults(tx, state, event)
 		}
 		if action.Name == ConfirmSubjects {
-			return confirmRegistration(tx, state, action.MenuID, event.MessageID)
+			return confirmRegistration(tx, state, action.MenuID)
 		}
 		if state.Step == "complete" {
-			return showResults(tx, state, "")
+			return navigate(tx, state, event)
 		}
 		if state.EditingSubjects || state.Transferring {
 			return tx.Reply(Message{Text: "Это меню уже закрыто."})
@@ -209,7 +210,7 @@ func automaticNote(program domain.Program) string {
 	return "Итоговое собеседование добавлено автоматически."
 }
 
-func confirmRegistration(tx EventTx, state Registration, menuID string, editID int) error {
+func confirmRegistration(tx EventTx, state Registration, menuID string) error {
 	if state.Step != "subjects" || state.EditingSubjects || state.Transferring || menuID == "" || state.MenuID != menuID {
 		return tx.Reply(Message{Text: "Это меню уже закрыто."})
 	}
@@ -229,5 +230,5 @@ func confirmRegistration(tx EventTx, state Registration, menuID string, editID i
 	if err := tx.CompleteRegistration(state.Subjects, automatic); err != nil {
 		return err
 	}
-	return tx.Reply(Message{EditID: editID, Text: "Первая проверка в очереди.\n" + automaticNote(state.Program), Subjects: state.Subjects})
+	return tx.Reply(Message{MainMenu: true, Text: "Первая проверка в очереди.\n" + automaticNote(state.Program), Subjects: state.Subjects})
 }

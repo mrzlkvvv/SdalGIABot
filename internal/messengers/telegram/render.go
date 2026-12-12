@@ -9,6 +9,12 @@ import (
 	"github.com/mrzlkvvv/SdalGIABot/internal/domain"
 )
 
+const (
+	resultsButton  = "📚 Результаты"
+	subjectsButton = "📝 Предметы"
+	profileButton  = "👤 Профиль"
+)
+
 var subjectNames = func() map[string]string {
 	names := make(map[string]string)
 	for _, program := range []domain.Program{domain.Grade9, domain.Grade11} {
@@ -32,6 +38,11 @@ func render(msg app.Message) (string, models.ReplyMarkup) {
 		}
 		text += "\n\nВыбрано · " + strings.Join(selected, ", ")
 	}
+	if msg.MainMenu {
+		return text, &models.ReplyKeyboardMarkup{ResizeKeyboard: true, IsPersistent: true, Keyboard: [][]models.KeyboardButton{
+			{{Text: resultsButton}, {Text: subjectsButton}, {Text: profileButton}},
+		}}
+	}
 	if len(msg.Actions) == 0 {
 		return text, nil
 	}
@@ -41,6 +52,19 @@ func render(msg app.Message) (string, models.ReplyMarkup) {
 		var label string
 		paired := false
 		switch a.Name {
+		case "home":
+			label = "На главную"
+		case "years":
+			label = "Все годы"
+		case "year":
+			label = a.Value
+			paired = true
+		case "next":
+			label = "Далее →"
+			paired = true
+		case "prev":
+			label = "← Назад"
+			paired = true
 		case "grade":
 			label = a.Value + "-й"
 			paired = true

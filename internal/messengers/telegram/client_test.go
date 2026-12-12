@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tgbot "github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
 	"github.com/mrzlkvvv/SdalGIABot/internal/app"
 )
 
@@ -127,4 +128,22 @@ func readSOCKSTarget(conn net.Conn) string {
 		return ""
 	}
 	return fmt.Sprintf("%s:%d", data[:size], int(data[size])*256+int(data[size+1]))
+}
+
+func TestMainKeyboard(t *testing.T) {
+	_, markup := render(app.Message{MainMenu: true})
+	keyboard, ok := markup.(*models.ReplyKeyboardMarkup)
+	if !ok || !keyboard.IsPersistent || len(keyboard.Keyboard) != 1 || len(keyboard.Keyboard[0]) != 3 {
+		t.Fatal(markup)
+	}
+	for i, name := range []string{"years", "subjects", "profile"} {
+		button := keyboard.Keyboard[0][i]
+		if i == 0 && button.Text != "📚 Результаты" {
+			t.Fatal(button.Text)
+		}
+		e, ok := decode(models.Update{Message: &models.Message{Chat: models.Chat{ID: 1, Type: models.ChatTypePrivate}, Text: button.Text}})
+		if !ok || e.Action.Name != name {
+			t.Fatal(e)
+		}
+	}
 }

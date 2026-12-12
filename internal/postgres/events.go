@@ -60,7 +60,7 @@ func (e eventTx) Registration() (app.Registration, error) {
 	var draft []byte
 	err := e.tx.QueryRowxContext(e.ctx, `
 		SELECT step, COALESCE(subject_menu::text, ''), editing_subjects,
-		       transfer_code IS NOT NULL, COALESCE(r.program, u.program, 0), to_json(subject_draft),
+		       transfer_code IS NOT NULL, COALESCE(r.program, u.program, 0), to_json(CASE WHEN step = 'complete' THEN COALESCE(confirmed_subjects, '{}') ELSE subject_draft END),
 		       COALESCE(region_code, 0), COALESCE(last_name, ''), COALESCE(first_name, ''),
 		       COALESCE(patronymic, ''), COALESCE(passport_number, ''), COALESCE(registration_code, ''),
 		       last_checked_at IS NOT NULL
@@ -147,18 +147,26 @@ func (e eventTx) SaveRegistration(s app.Registration) (app.Registration, error) 
 	return s, err
 }
 
-func (e eventTx) Results(notification string) ([]app.ResultRow, error) {
+func (e eventTx) ResultYears() ([]int, error) {
+	var years []int
+	err := e.tx.SelectContext(e.ctx, &years, `
+ SELECT DISTINCT year FROM results WHERE user_id = $1 ORDER BY year DESC
+ `, e.accountID)
+	return years, err
+}
+
+func (e eventTx) Results(notification string, year int) ([]app.ResultRow, error) {
 	var rows []app.ResultRow
 	err := e.tx.SelectContext(e.ctx, &rows, `
 		SELECT r.year, r.exam_type AS exam, r.provider_subject AS name, r.score, r.grade, r.passed
 		FROM results r
-		WHERE r.user_id = $1 AND ($2 = '' OR EXISTS (
+		WHERE r.user_id = $1 AND ($3::integer = 0 OR r.year = $3) AND ($2 = '' OR EXISTS (
 			SELECT FROM result_notifications n
 			WHERE n.user_id = r.user_id AND n.id::text = $2 AND n.year = r.year
 			  AND n.result_keys @> jsonb_build_array(jsonb_build_object('exam_type', r.exam_type, 'subject', r.subject))
 		))
 		ORDER BY received_at DESC, year DESC, provider_subject
-		LIMIT CASE WHEN $2 = '' THEN 5 END
-	`, e.accountID, notification)
+		LIMIT CASE WHEN $2 = '' AND $3 = 0 THEN 5 END
+	`, e.accountID, notification, year)
 	return rows, err
 }

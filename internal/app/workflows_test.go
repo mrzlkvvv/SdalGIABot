@@ -31,7 +31,8 @@ func (m *memoryRegistration) SaveRegistration(s Registration) (Registration, err
 	m.state = s
 	return s, nil
 }
-func (m *memoryRegistration) Results(string) ([]ResultRow, error) { return nil, nil }
+func (m *memoryRegistration) ResultYears() ([]int, error)              { return nil, nil }
+func (m *memoryRegistration) Results(string, int) ([]ResultRow, error) { return nil, nil }
 func (m *memoryRegistration) CompleteRegistration([]string, domain.Exam) error {
 	m.completed = true
 	return nil

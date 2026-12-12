@@ -127,7 +127,7 @@ func decode(u models.Update) (app.Event, bool) {
 			return e, false
 		}
 		switch parts[0] {
-		case "grade", "region", "skip", "toggle", app.ConfirmSubjects, app.OpenResults:
+		case "grade", "region", "skip", "toggle", "home", "years", "year", "next", "prev", app.ConfirmSubjects, app.OpenResults:
 			e.Action = app.Action{Name: parts[0], Value: parts[1], MenuID: parts[2]}
 		default:
 			return e, false
@@ -135,7 +135,15 @@ func decode(u models.Update) (app.Event, bool) {
 		e.MessageID = m.ID
 	} else if m != nil {
 		e.Action = app.Action{Name: "text", Value: m.Text}
-		if m.Text == "/start" || strings.HasPrefix(m.Text, "/start ") {
+		switch m.Text {
+		case resultsButton:
+			e.Action = app.Action{Name: "years"}
+		case subjectsButton:
+			e.Action = app.Action{Name: "subjects"}
+		case profileButton:
+			e.Action = app.Action{Name: "profile"}
+		case "/start":
+			// Системное событие кнопки «Начать» в Telegram.
 			e.Action = app.Action{Name: "start"}
 		}
 	}

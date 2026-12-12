@@ -63,7 +63,8 @@ func TestRegistrationDialog(t *testing.T) {
 			if grade == "11" {
 				send("toggle", "math_base", current)
 			}
-			if !strings.Contains(send(app.ConfirmSubjects, "", current).Text, "в очереди") {
+			confirmation := send(app.ConfirmSubjects, "", current)
+			if !confirmation.MainMenu || !strings.Contains(confirmation.Text, "в очереди") {
 				t.Fatal("registration failed")
 			}
 			send("start", "", "")
@@ -98,8 +99,25 @@ func TestRegistrationDialog(t *testing.T) {
 			}
 			action := notice.Message.Actions[0]
 			reply := send(action.Name, action.Value, "")
-			if !strings.Contains(reply.Text, result.ProviderSubject) || !strings.Contains(reply.Text, "оценка 4") {
+			expected := "Русский язык — 4 (28 баллов)"
+			if grade == "11" {
+				expected = "Базовая математика — оценка 4"
+			}
+			if !strings.Contains(reply.Text, expected) {
 				t.Fatal(reply)
+			}
+			years := send("years", "", "")
+			if len(years.Actions) != 2 || years.Actions[0].Name != "year" {
+				t.Fatal(years)
+			}
+			page := send("year", years.Actions[0].Value, "")
+			home := send("home", "", "")
+			if page.Text != reply.Text || home.Text != reply.Text || !home.MainMenu {
+				t.Fatal(page, home)
+			}
+			subjects := send("subjects", "", "")
+			if len(subjects.Subjects) == 0 || subjects.Subjects[0] != "russian" {
+				t.Fatal(subjects)
 			}
 		})
 	}

@@ -27,6 +27,7 @@ type Event struct {
 
 // Message описывает ответ пользователю. Адаптер выбирает клавиатуру и формат доставки.
 type Message struct {
+	MainMenu bool
 	EditID   int
 	Text     string
 	Actions  []Action

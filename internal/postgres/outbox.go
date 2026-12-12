@@ -102,7 +102,11 @@ func (s *Store) RetryDelivery(ctx context.Context, delivery app.Delivery, next t
 }
 
 func (s *Store) DeleteBlockedAccount(ctx context.Context, accountID string) error {
-	_, err := s.DB.ExecContext(ctx, `
+	return deleteAccount(ctx, s.DB, accountID)
+}
+
+func deleteAccount(ctx context.Context, db sqlx.ExecerContext, accountID string) error {
+	_, err := db.ExecContext(ctx, `
 		WITH removed AS (
 			DELETE FROM users WHERE id = $1 RETURNING id
 		)

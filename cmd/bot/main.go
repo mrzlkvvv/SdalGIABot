@@ -55,7 +55,7 @@ func run(intake, work context.Context) error {
 	if err != nil {
 		return err
 	}
-	bot := app.Bot{Inbox: app.Conversation{Store: store}, Outbox: store, Messengers: []app.Messenger{client}}
+	bot := app.Bot{Inbox: app.Conversation{Store: store, Send: client.Send}, Outbox: store, Messengers: []app.Messenger{client}}
 	intake, stop := context.WithCancel(intake)
 	defer stop()
 	var polling, delivery atomic.Int64

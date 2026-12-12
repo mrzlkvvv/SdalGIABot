@@ -21,7 +21,7 @@ type Registration struct {
 	Checked                                bool
 	Step, MenuID                           string
 	EditingSubjects, Active, HasCurrentOGE bool
-	TransferCode                           string
+	TransferCode, DeletionToken            string
 	Program                                domain.Program
 	Subjects                               []string
 }
@@ -34,6 +34,8 @@ type EventTx interface {
 	ResultYears() ([]int, error)
 	Results(notification string, year int) ([]ResultRow, error)
 	CompleteRegistration(subjects []string, automatic domain.Exam) error
+	SetDeletionPending(bool) (string, error)
+	DeleteAccount() error
 	UpdateProfile(domain.Profile) error
 	UpdateSubjects(domain.Program, int16, []string) error
 	Reply(Message) error
@@ -43,17 +45,35 @@ type EventStore interface {
 	// Once пропускает обработанное событие отправителя. Идентификатор события и изменения
 	// обработчика фиксируются одной транзакцией. Ошибка обработчика отменяет транзакцию.
 	Once(ctx context.Context, sender Address, id string, handle func(EventTx) error) error
+	// OnceExisting пропускает нажатия кнопок после удаления аккаунта.
+	OnceExisting(ctx context.Context, sender Address, id string, handle func(EventTx) error) error
 }
 
-type Conversation struct{ Store EventStore }
+type Conversation struct {
+	Store EventStore
+	Send  func(context.Context, Address, Message) error
+}
 
 var _ Inbox = Conversation{}
 
 func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
-	return c.Store.Once(ctx, event.Sender, event.ID, func(tx EventTx) error {
+	switch event.Action.Name {
+	case RequestDeletion, ConfirmDeletion, CancelDeletion:
+		return c.handleDeletion(ctx, event)
+	}
+	once := c.Store.Once
+	if event.MessageID != 0 {
+		once = c.Store.OnceExisting
+	}
+	return once(ctx, event.Sender, event.ID, func(tx EventTx) error {
 		state, err := tx.Registration()
 		if err != nil {
 			return err
+		}
+		if state.DeletionToken != "" {
+			if _, err := tx.SetDeletionPending(false); err != nil {
+				return err
+			}
 		}
 		action := event.Action
 		if action.Name == OpenResults && action.Value != "" {
@@ -233,6 +253,14 @@ func advance(s *Registration, a Action) string {
 }
 
 func prompt(s Registration) Message {
+	msg := stepPrompt(s)
+	if !s.EditingSubjects && s.TransferCode == "" && s.Step != "transfer_code" {
+		msg.Actions = append(msg.Actions, Action{Name: RequestDeletion})
+	}
+	return msg
+}
+
+func stepPrompt(s Registration) Message {
 	switch s.Step {
 	case "class":
 		return Message{Text: "Я сообщаю результаты ОГЭ и ЕГЭ для Новосибирской области по данным НИМРО.\n\nВ каком вы классе?", Actions: []Action{{Name: "grade", Value: "9"}, {Name: "grade", Value: "11"}}}

@@ -27,11 +27,12 @@ type Event struct {
 
 // Message описывает ответ пользователю. Адаптер выбирает клавиатуру и формат доставки.
 type Message struct {
-	MainMenu bool
-	EditID   int
-	Text     string
-	Actions  []Action
-	Subjects []string
+	RemoveKeyboard bool
+	MainMenu       bool
+	EditID         int
+	Text           string
+	Actions        []Action
+	Subjects       []string
 }
 
 type Delivery struct {

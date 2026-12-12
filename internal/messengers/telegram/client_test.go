@@ -148,8 +148,16 @@ func TestMainKeyboard(t *testing.T) {
 	}
 }
 
+func TestDeletionKeyboard(t *testing.T) {
+	_, markup := render(app.Message{RemoveKeyboard: true})
+	if remove, ok := markup.(*models.ReplyKeyboardRemove); !ok || !remove.RemoveKeyboard {
+		t.Fatal(markup)
+	}
+}
+
 func TestEditButtons(t *testing.T) {
 	for _, tc := range []struct{ name, value, label string }{
+		{app.RequestDeletion, "", "Удалить аккаунт"}, {app.ConfirmDeletion, "", "Удалить"}, {app.CancelDeletion, "", "Отмена"},
 		{app.EditSubjects, "", "Изменить предметы"}, {app.SaveSubjects, "", "Сохранить"}, {app.CancelSubjects, "", "Отмена"},
 		{"profile_fields", "", "Изменить данные"}, {"field", "registration_code", "Код регистрации"},
 		{"field", "passport", "Номер паспорта"}, {"change", "registration_code", "Изменить"},

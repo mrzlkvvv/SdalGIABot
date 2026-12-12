@@ -26,6 +26,17 @@ func (m *memoryRegistration) Once(_ context.Context, _ Address, id string, handl
 	m.handled = id
 	return nil
 }
+func (m *memoryRegistration) OnceExisting(ctx context.Context, sender Address, id string, handle func(EventTx) error) error {
+	return m.Once(ctx, sender, id, handle)
+}
+func (m *memoryRegistration) SetDeletionPending(pending bool) (string, error) {
+	m.state.DeletionToken = ""
+	if pending {
+		m.state.DeletionToken = "token"
+	}
+	return m.state.DeletionToken, nil
+}
+func (m *memoryRegistration) DeleteAccount() error                { m.state = Registration{}; return nil }
 func (m *memoryRegistration) Registration() (Registration, error) { return m.state, nil }
 func (m *memoryRegistration) SaveRegistration(s Registration) (Registration, error) {
 	m.state = s

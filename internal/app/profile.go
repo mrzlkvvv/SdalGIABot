@@ -91,7 +91,7 @@ func profileMessage(s Registration) Message {
 	if s.Program == domain.Grade9 {
 		actions = append(actions, Action{Name: "transfer"})
 	}
-	actions = append(actions, Action{Name: "profile_fields"}, Action{Name: "home"})
+	actions = append(actions, Action{Name: "profile_fields"}, Action{Name: RequestDeletion}, Action{Name: "home"})
 	return Message{Text: strings.Join(lines, "\n") + "\n\n" + status, Actions: actions}
 }
 
@@ -132,7 +132,7 @@ func profileAction(tx EventTx, s Registration, a Action) error {
 
 func editPrompt(s Registration, key string) Message {
 	s.Step = key
-	msg := prompt(s)
+	msg := stepPrompt(s)
 	msg.Actions = nil
 	if key == "region" {
 		revision := strconv.FormatInt(s.Profile.Revision, 10)

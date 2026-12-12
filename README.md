@@ -11,7 +11,7 @@ Telegram-бот сообщает школьникам о появлении ре
 - [x] Show the home screen, check status, subject list and yearly results. Support switching from OGE to EGE.
 - [x] Edit subject subscriptions after registration.
 - [x] Edit and clear profile fields, pause checks for incomplete profiles and resume them when eligible.
-- [ ] Allow users to delete their account with confirmation during and after registration.
+- [x] Allow users to delete their account with confirmation during and after registration.
 - [ ] Complete logging for both services and verify weekly archives.
 - [ ] Verify recovery, container builds, readiness and graceful shutdown with Compose.
 - [ ] Show annual registration and deletion statistics to Telegram administrators.

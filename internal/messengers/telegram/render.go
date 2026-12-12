@@ -38,6 +38,9 @@ func render(msg app.Message) (string, models.ReplyMarkup) {
 		}
 		text += "\n\nВыбрано · " + strings.Join(selected, ", ")
 	}
+	if msg.RemoveKeyboard {
+		return text, &models.ReplyKeyboardRemove{RemoveKeyboard: true}
+	}
 	if msg.MainMenu {
 		return text, &models.ReplyKeyboardMarkup{ResizeKeyboard: true, IsPersistent: true, Keyboard: [][]models.KeyboardButton{
 			{{Text: resultsButton}, {Text: subjectsButton}, {Text: profileButton}},
@@ -58,7 +61,11 @@ func render(msg app.Message) (string, models.ReplyMarkup) {
 			label = "Изменить предметы"
 		case app.SaveSubjects:
 			label = "Сохранить"
-		case "cancel_transfer", app.CancelSubjects:
+		case app.RequestDeletion:
+			label = "Удалить аккаунт"
+		case app.ConfirmDeletion:
+			label = "Удалить"
+		case app.CancelDeletion, "cancel_transfer", app.CancelSubjects:
 			label = "Отмена"
 		case "home":
 			label = "На главную"

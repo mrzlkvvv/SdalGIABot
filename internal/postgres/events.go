@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,16 +23,31 @@ type eventTx struct {
 }
 
 func (s *Store) Once(ctx context.Context, sender app.Address, id string, handle func(app.EventTx) error) error {
+	return s.once(ctx, sender, id, true, handle)
+}
+
+func (s *Store) OnceExisting(ctx context.Context, sender app.Address, id string, handle func(app.EventTx) error) error {
+	return s.once(ctx, sender, id, false, handle)
+}
+
+func (s *Store) once(ctx context.Context, sender app.Address, id string, create bool, handle func(app.EventTx) error) error {
 	if sender.Service == "" || id == "" {
 		return errors.New("inbound event requires a service and event ID")
 	}
 	return s.InTransaction(ctx, func(tx *sqlx.Tx) error {
 		var accountID string
-		err := tx.GetContext(ctx, &accountID, `
+		lock := `SELECT id FROM users WHERE service = $1 AND external_id = $2 FOR UPDATE`
+		if create {
+			lock = `
 			INSERT INTO users (service, external_id) VALUES ($1, $2)
 			ON CONFLICT (service, external_id) DO UPDATE SET external_id = EXCLUDED.external_id
 			RETURNING id
-		`, sender.Service, sender.ExternalID)
+		`
+		}
+		err := tx.GetContext(ctx, &accountID, lock, sender.Service, sender.ExternalID)
+		if !create && errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("lock sender account: %w", err)
 		}
@@ -63,7 +79,7 @@ func (e eventTx) Registration() (app.Registration, error) {
 		       COALESCE(transfer_code, ''), COALESCE(r.program, u.program, 0), to_json(CASE WHEN step = 'complete' THEN COALESCE(confirmed_subjects, '{}') ELSE subject_draft END),
 		       COALESCE(region_code, 0), COALESCE(last_name, ''), COALESCE(first_name, ''),
 		       COALESCE(patronymic, ''), COALESCE(passport_number, ''), COALESCE(registration_code, ''),
-		       profile_revision, last_checked_at IS NOT NULL,
+		       COALESCE(deletion_token::text, ''), profile_revision, last_checked_at IS NOT NULL,
 		       EXISTS (SELECT FROM nimro_ready_subscriptions active WHERE active.user_id = u.id),
 		       EXISTS (SELECT FROM annual_programs ap WHERE ap.user_id = u.id AND ap.program = 9
 		               AND ap.year = EXTRACT(YEAR FROM clock_timestamp() AT TIME ZONE 'Asia/Novosibirsk'))
@@ -71,7 +87,7 @@ func (e eventTx) Registration() (app.Registration, error) {
 		WHERE user_id = $1
 	`, e.accountID).Scan(&state.Step, &state.MenuID, &state.EditingSubjects, &state.TransferCode,
 		&state.Program, &draft, &state.Profile.Region, &state.Profile.LastName, &state.Profile.FirstName,
-		&state.Profile.Patronymic, &state.Profile.PassportNumber, &state.Profile.RegistrationCode, &state.Profile.Revision, &state.Checked, &state.Active, &state.HasCurrentOGE)
+		&state.Profile.Patronymic, &state.Profile.PassportNumber, &state.Profile.RegistrationCode, &state.DeletionToken, &state.Profile.Revision, &state.Checked, &state.Active, &state.HasCurrentOGE)
 	if err != nil {
 		return app.Registration{}, err
 	}
@@ -252,4 +268,17 @@ func (e eventTx) UpdateProfile(p domain.Profile) error {
 		WHERE u.id = $1 LIMIT 1
 	`, e.accountID)
 	return err
+}
+
+func (e eventTx) SetDeletionPending(pending bool) (string, error) {
+	var token string
+	err := e.tx.GetContext(e.ctx, &token, `
+		UPDATE users SET deletion_token = CASE WHEN $2 THEN gen_random_uuid() END
+		WHERE id = $1 RETURNING COALESCE(deletion_token::text, '')
+	`, e.accountID, pending)
+	return token, err
+}
+
+func (e eventTx) DeleteAccount() error {
+	return deleteAccount(e.ctx, e.tx, e.accountID)
 }

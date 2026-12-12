@@ -27,6 +27,11 @@ func (m *memoryRegistration) Once(_ context.Context, _ Address, id string, handl
 	return nil
 }
 func (m *memoryRegistration) Registration() (Registration, error) { return m.state, nil }
+func (m *memoryRegistration) SaveRegistration(s Registration) (Registration, error) {
+	m.state = s
+	return s, nil
+}
+func (m *memoryRegistration) Results(string) ([]ResultRow, error) { return nil, nil }
 func (m *memoryRegistration) CompleteRegistration([]string, domain.Exam) error {
 	m.completed = true
 	return nil

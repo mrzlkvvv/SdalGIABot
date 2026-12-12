@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -18,13 +19,15 @@ type Action struct {
 }
 
 type Event struct {
-	ID     string
-	Sender Address
-	Action Action
+	MessageID int
+	ID        string
+	Sender    Address
+	Action    Action
 }
 
 // Message описывает ответ пользователю. Адаптер выбирает клавиатуру и формат доставки.
 type Message struct {
+	EditID   int
 	Text     string
 	Actions  []Action
 	Subjects []string
@@ -60,4 +63,48 @@ type Bot struct {
 	Inbox      Inbox
 	Outbox     Outbox
 	Messengers []Messenger
+}
+
+var ErrBlocked = errors.New("messenger blocked by user")
+
+type RetryAfter struct{ Delay time.Duration }
+
+func (e *RetryAfter) Error() string { return "retry after " + e.Delay.String() }
+
+func (b Bot) Deliver(intake, work context.Context, m Messenger, progress func()) error {
+	for intake.Err() == nil {
+		d, err := b.Outbox.ClaimDelivery(intake, m.Service(), 30*time.Second)
+		if err != nil {
+			return err
+		}
+		progress()
+		if d == nil {
+			select {
+			case <-intake.Done():
+				return nil
+			case <-time.After(250 * time.Millisecond):
+				continue
+			}
+		}
+		ctx, cancel := context.WithTimeout(work, 12*time.Second)
+		err = m.Send(ctx, d.Recipient, d.Message)
+		cancel()
+		var limit *RetryAfter
+		switch {
+		case err == nil:
+			err = b.Outbox.MarkSent(work, *d)
+		case errors.Is(err, ErrBlocked):
+			err = b.Outbox.DeleteBlockedAccount(work, d.AccountID)
+		default:
+			delay := 5 * time.Second
+			if errors.As(err, &limit) {
+				delay = max(delay, limit.Delay)
+			}
+			err = b.Outbox.RetryDelivery(work, *d, time.Now().Add(delay))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/mrzlkvvv/SdalGIABot/internal/domain"
 )
@@ -9,6 +12,8 @@ import (
 const ConfirmSubjects = "confirm_subjects"
 
 type Registration struct {
+	Profile                       domain.Profile
+	Checked                       bool
 	Step, MenuID                  string
 	EditingSubjects, Transferring bool
 	Program                       domain.Program
@@ -19,6 +24,8 @@ type Registration struct {
 // выбор предметов, подписки и единственное задание первичной проверки.
 type EventTx interface {
 	Registration() (Registration, error)
+	SaveRegistration(Registration) (Registration, error)
+	Results(notification string) ([]ResultRow, error)
 	CompleteRegistration(subjects []string, automatic domain.Exam) error
 	Reply(Message) error
 }
@@ -35,20 +42,174 @@ var _ Inbox = Conversation{}
 
 func (c Conversation) ApplyOnce(ctx context.Context, event Event) error {
 	return c.Store.Once(ctx, event.Sender, event.ID, func(tx EventTx) error {
-		switch event.Action.Name {
-		case ConfirmSubjects:
-			return confirmRegistration(tx, event.Action.MenuID)
-		default:
-			return tx.Reply(Message{Text: "Это действие недоступно."})
+		state, err := tx.Registration()
+		if err != nil {
+			return err
 		}
+		action := event.Action
+		if action.Name == OpenResults && action.Value != "" {
+			return showResults(tx, state, action.Value)
+		}
+		if action.Name == ConfirmSubjects {
+			return confirmRegistration(tx, state, action.MenuID, event.MessageID)
+		}
+		if state.Step == "complete" {
+			return showResults(tx, state, "")
+		}
+		if state.EditingSubjects || state.Transferring {
+			return tx.Reply(Message{Text: "Это меню уже закрыто."})
+		}
+		if state.Step == "subjects" && action.Name != "toggle" {
+			state.MenuID = ""
+			state, err = tx.SaveRegistration(state)
+			if err != nil {
+				return err
+			}
+			return tx.Reply(prompt(state))
+		}
+		if action.Name == "toggle" && (state.Step != "subjects" || action.MenuID != state.MenuID) {
+			return tx.Reply(Message{Text: "Это меню уже закрыто."})
+		}
+		if action.Name == "start" {
+			return tx.Reply(prompt(state))
+		}
+		warning := advance(&state, action)
+		if warning == "" {
+			state, err = tx.SaveRegistration(state)
+			if err != nil {
+				return err
+			}
+		}
+		reply := prompt(state)
+		if warning != "" {
+			reply.Text = warning + "\n\n" + reply.Text
+		}
+		if action.Name == "toggle" && action.MenuID == state.MenuID && state.Step == "subjects" {
+			reply.EditID = event.MessageID
+		}
+		return tx.Reply(reply)
 	})
 }
 
-func confirmRegistration(tx EventTx, menuID string) error {
-	state, err := tx.Registration()
-	if err != nil {
-		return err
+var (
+	validName = regexp.MustCompile(`^\p{L}+(?:[- '’]\p{L}+)*$`)
+	passport  = regexp.MustCompile("^[0-9]{6,}$")
+	code      = regexp.MustCompile("^[0-9]{4}-[0-9]{4}-[0-9]{4}$")
+)
+
+func advance(s *Registration, a Action) string {
+	value := strings.TrimSpace(a.Value)
+	const stale = "Выберите один из вариантов ниже."
+	switch s.Step {
+	case "class":
+		if a.Name != "grade" || (value != "9" && value != "11") {
+			return stale
+		}
+		s.Program = domain.Grade9
+		if value == "11" {
+			s.Program = domain.Grade11
+		}
+		s.Step = "region"
+	case "region":
+		if a.Name != "region" {
+			return stale
+		}
+		if value != "54" {
+			return "Сейчас доступны только результаты Новосибирской области."
+		}
+		s.Profile.Region = domain.RegionNovosibirsk
+		s.Step = "last_name"
+	case "last_name", "first_name", "patronymic":
+		if s.Step == "patronymic" && a.Name == "skip" {
+			s.Step = "passport"
+			return ""
+		}
+		if a.Name != "text" || !validName.MatchString(value) {
+			examples := map[string]string{"last_name": "Иванов", "first_name": "Иван", "patronymic": "Иванович"}
+			return "Используйте буквы. Например, " + examples[s.Step] + "."
+		}
+		switch s.Step {
+		case "last_name":
+			s.Profile.LastName = value
+			s.Step = "first_name"
+		case "first_name":
+			s.Profile.FirstName = value
+			s.Step = "patronymic"
+			if s.Program == domain.Grade11 {
+				s.Step = "registration_code"
+			}
+		case "patronymic":
+			s.Profile.Patronymic = value
+			s.Step = "passport"
+		}
+	case "passport":
+		if a.Name != "text" || !passport.MatchString(value) {
+			return "Нужно хотя бы 6 цифр без пробелов. Например, 001234."
+		}
+		s.Profile.PassportNumber = value
+		s.Step = "subjects"
+	case "registration_code":
+		if a.Name != "text" || !code.MatchString(value) {
+			return "Проверьте цифры и дефисы."
+		}
+		s.Profile.RegistrationCode = value
+		s.Step = "subjects"
+	case "subjects":
+		if a.Name != "toggle" || a.MenuID == "" || a.MenuID != s.MenuID {
+			return stale
+		}
+		if !slices.ContainsFunc(domain.Subjects(s.Program), func(subject domain.Subject) bool { return subject.Key == value }) {
+			return stale
+		}
+		if i := slices.Index(s.Subjects, value); i >= 0 {
+			s.Subjects = slices.Delete(s.Subjects, i, i+1)
+		} else {
+			s.Subjects = append(s.Subjects, value)
+		}
+	default:
+		return stale
 	}
+	return ""
+}
+
+func prompt(s Registration) Message {
+	switch s.Step {
+	case "class":
+		return Message{Text: "Я сообщаю результаты ОГЭ и ЕГЭ для Новосибирской области по данным НИМРО.\n\nВ каком вы классе?", Actions: []Action{{Name: "grade", Value: "9"}, {Name: "grade", Value: "11"}}}
+	case "region":
+		return Message{Text: "В каком регионе вы сдаёте экзамены?", Actions: []Action{{Name: "region", Value: "54"}, {Name: "region", Value: "other"}}}
+	case "last_name":
+		return Message{Text: "Введите фамилию, как в документе."}
+	case "first_name":
+		return Message{Text: "Введите имя."}
+	case "patronymic":
+		return Message{Text: "Введите отчество или пропустите этот шаг, если его нет.", Actions: []Action{{Name: "skip"}}}
+	case "passport":
+		return Message{Text: "Введите номер паспорта без серии."}
+	case "registration_code":
+		return Message{Text: "Введите код регистрации из уведомления о ЕГЭ.\nНапример, 1234-5678-9012."}
+	default:
+		text := "Выберите предметы ОГЭ. Нажмите ещё раз, чтобы снять отметку."
+		if s.Program == domain.Grade11 {
+			text = "Выберите предметы ЕГЭ. Обязательно отметьте русский язык."
+		}
+		msg := Message{Text: text + "\n" + automaticNote(s.Program), Subjects: s.Subjects}
+		for _, subject := range domain.Subjects(s.Program) {
+			msg.Actions = append(msg.Actions, Action{Name: "toggle", Value: subject.Key, MenuID: s.MenuID})
+		}
+		msg.Actions = append(msg.Actions, Action{Name: ConfirmSubjects, MenuID: s.MenuID})
+		return msg
+	}
+}
+
+func automaticNote(program domain.Program) string {
+	if program == domain.Grade11 {
+		return "Итоговое сочинение добавлено автоматически."
+	}
+	return "Итоговое собеседование добавлено автоматически."
+}
+
+func confirmRegistration(tx EventTx, state Registration, menuID string, editID int) error {
 	if state.Step != "subjects" || state.EditingSubjects || state.Transferring || menuID == "" || state.MenuID != menuID {
 		return tx.Reply(Message{Text: "Это меню уже закрыто."})
 	}
@@ -68,5 +229,5 @@ func confirmRegistration(tx EventTx, menuID string) error {
 	if err := tx.CompleteRegistration(state.Subjects, automatic); err != nil {
 		return err
 	}
-	return tx.Reply(Message{Text: "Первая проверка в очереди. Выбранные предметы:", Subjects: state.Subjects})
+	return tx.Reply(Message{EditID: editID, Text: "Первая проверка в очереди.\n" + automaticNote(state.Program), Subjects: state.Subjects})
 }

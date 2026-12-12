@@ -16,12 +16,13 @@ import (
 var _ app.Outbox = (*Store)(nil)
 
 type messageKeyboard struct {
+	EditID   int          `json:"edit_id,omitempty"`
 	Actions  []app.Action `json:"actions,omitempty"`
 	Subjects []string     `json:"subjects,omitempty"`
 }
 
 func enqueueMessage(ctx context.Context, tx *sqlx.Tx, accountID string, message app.Message) error {
-	keyboard, err := json.Marshal(messageKeyboard{Actions: message.Actions, Subjects: message.Subjects})
+	keyboard, err := json.Marshal(messageKeyboard{EditID: message.EditID, Actions: message.Actions, Subjects: message.Subjects})
 	if err != nil {
 		return err
 	}
@@ -67,6 +68,7 @@ func (s *Store) ClaimDelivery(ctx context.Context, service string, lease time.Du
 		if err := json.Unmarshal(keyboardJSON, &keyboard); err != nil {
 			return fmt.Errorf("decode outbox message %s: %w", delivery.ID, err)
 		}
+		delivery.Message.EditID = keyboard.EditID
 		delivery.Message.Actions = keyboard.Actions
 		delivery.Message.Subjects = keyboard.Subjects
 		return nil

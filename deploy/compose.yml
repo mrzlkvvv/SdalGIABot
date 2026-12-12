@@ -30,6 +30,7 @@ services:
       - ../config/postgres.env
     environment:
       TZ: ":/etc/localtime"
+      PROXY_URL: "socks5h://xray:10808"
     networks: [app, postgres-net, xray-net]
     healthcheck:
       test: ["CMD", "/bot", "--healthcheck"]

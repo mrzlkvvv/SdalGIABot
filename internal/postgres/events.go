@@ -60,10 +60,15 @@ func (e eventTx) Registration() (app.Registration, error) {
 	var draft []byte
 	err := e.tx.QueryRowxContext(e.ctx, `
 		SELECT step, COALESCE(subject_menu::text, ''), editing_subjects,
-		       transfer_code IS NOT NULL, COALESCE(program, 0), to_json(subject_draft)
-		FROM registrations
+		       transfer_code IS NOT NULL, COALESCE(r.program, u.program, 0), to_json(subject_draft),
+		       COALESCE(region_code, 0), COALESCE(last_name, ''), COALESCE(first_name, ''),
+		       COALESCE(patronymic, ''), COALESCE(passport_number, ''), COALESCE(registration_code, ''),
+		       last_checked_at IS NOT NULL
+		FROM registrations r JOIN users u ON u.id = r.user_id
 		WHERE user_id = $1
-	`, e.accountID).Scan(&state.Step, &state.MenuID, &state.EditingSubjects, &state.Transferring, &state.Program, &draft)
+	`, e.accountID).Scan(&state.Step, &state.MenuID, &state.EditingSubjects, &state.Transferring,
+		&state.Program, &draft, &state.Profile.Region, &state.Profile.LastName, &state.Profile.FirstName,
+		&state.Profile.Patronymic, &state.Profile.PassportNumber, &state.Profile.RegistrationCode, &state.Checked)
 	if err != nil {
 		return app.Registration{}, err
 	}
@@ -121,4 +126,39 @@ func (e eventTx) CompleteRegistration(subjects []string, automatic domain.Exam) 
 
 func (e eventTx) Reply(message app.Message) error {
 	return enqueueMessage(e.ctx, e.tx, e.accountID, message)
+}
+
+func (e eventTx) SaveRegistration(s app.Registration) (app.Registration, error) {
+	p := s.Profile
+	_, err := e.tx.ExecContext(e.ctx, `
+		UPDATE users SET region_code = NULLIF($2::smallint, 0),
+		    last_name = NULLIF($3, ''), first_name = NULLIF($4, ''), patronymic = NULLIF($5, ''),
+		    passport_number = NULLIF($6, ''), registration_code = NULLIF($7, '')
+		WHERE id = $1 AND registered_at IS NULL
+	`, e.accountID, p.Region, p.LastName, p.FirstName, p.Patronymic, p.PassportNumber, p.RegistrationCode)
+	if err != nil {
+		return s, err
+	}
+	err = e.tx.GetContext(e.ctx, &s.MenuID, `
+		UPDATE registrations SET step = $2, program = $3, subject_draft = $4,
+		    subject_menu = CASE WHEN $2 = 'subjects' THEN COALESCE(NULLIF($5, '')::uuid, gen_random_uuid()) END
+		WHERE user_id = $1 RETURNING COALESCE(subject_menu::text, '')
+	`, e.accountID, s.Step, s.Program, s.Subjects, s.MenuID)
+	return s, err
+}
+
+func (e eventTx) Results(notification string) ([]app.ResultRow, error) {
+	var rows []app.ResultRow
+	err := e.tx.SelectContext(e.ctx, &rows, `
+		SELECT r.year, r.exam_type AS exam, r.provider_subject AS name, r.score, r.grade, r.passed
+		FROM results r
+		WHERE r.user_id = $1 AND ($2 = '' OR EXISTS (
+			SELECT FROM result_notifications n
+			WHERE n.user_id = r.user_id AND n.id::text = $2 AND n.year = r.year
+			  AND n.result_keys @> jsonb_build_array(jsonb_build_object('exam_type', r.exam_type, 'subject', r.subject))
+		))
+		ORDER BY received_at DESC, year DESC, provider_subject
+		LIMIT CASE WHEN $2 = '' THEN 5 END
+	`, e.accountID, notification)
+	return rows, err
 }

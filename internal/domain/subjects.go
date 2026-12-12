@@ -34,3 +34,26 @@ func (r Result) CompletesSubscription() bool {
 		return false
 	}
 }
+
+type Subject struct{ Key, Name string }
+
+func Subjects(program Program) []Subject {
+	list := []Subject{{"russian", "Русский язык"}}
+	switch program {
+	case Grade9:
+		list = append(list, Subject{"math", "Математика"})
+	case Grade11:
+		list = append(list, Subject{"math_base", "Математика · база"}, Subject{"math_profile", "Математика · профиль"})
+	default:
+		return nil
+	}
+	list = append(list, []Subject{
+		{"physics", "Физика"}, {"chemistry", "Химия"}, {"biology", "Биология"}, {"geography", "География"},
+		{"history", "История"}, {"social_studies", "Обществознание"}, {"literature", "Литература"}, {"informatics", "Информатика"},
+		{"english", "Английский"}, {"german", "Немецкий"}, {"french", "Французский"}, {"spanish", "Испанский"},
+	}...)
+	if program == Grade11 {
+		list = append(list, Subject{"chinese", "Китайский"})
+	}
+	return list
+}

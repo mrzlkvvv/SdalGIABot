@@ -1,0 +1,130 @@
+package telegram
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	tgbot "github.com/go-telegram/bot"
+	"github.com/mrzlkvvv/SdalGIABot/internal/app"
+)
+
+type testInbox struct{ events []app.Event }
+
+func (i *testInbox) ApplyOnce(_ context.Context, e app.Event) error {
+	i.events = append(i.events, e)
+	if e.ID == "12" {
+		return errors.New("commit failed")
+	}
+	return nil
+}
+
+func TestPollCommitAndEdit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/getUpdates":
+			switch r.URL.Query().Get("offset") {
+			case "0":
+				_, _ = fmt.Fprint(w, `{"ok":true,"result":[{"update_id":9,"message":{"chat":{"type":"group","id":-1},"text":"/start"}},{"update_id":10,"message":{"chat":{"type":"private","id":42},"text":"/start"}}]}`)
+			case "11":
+				_, _ = fmt.Fprint(w, `{"ok":true,"result":[{"update_id":12,"callback_query":{"from":{"id":42},"message":{"date":1,"message_id":88,"chat":{"type":"private","id":42}},"data":"toggle|math|menu"}}]}`)
+			default:
+				t.Errorf("offset %v", r.URL)
+				w.WriteHeader(409)
+			}
+		case "/bot123:test/editMessageText":
+			if r.FormValue("message_id") != "88" || r.FormValue("reply_markup") == "" {
+				t.Error("missing edit parameters")
+			}
+			_, _ = fmt.Fprint(w, `{"ok":true,"result":{"message_id":88}}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	api, err := tgbot.New("123:test", tgbot.WithServerURL(server.URL), tgbot.WithSkipGetMe())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Client{API: api, httpClient: server.Client(), endpoint: server.URL + "/getUpdates"}
+	inbox := &testInbox{}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	err = c.Receive(ctx, inbox)
+	if err == nil || err.Error() != "commit failed" || len(inbox.events) != 2 || inbox.events[0].Action.Name != "start" {
+		t.Fatalf("%v %v", inbox.events, err)
+	}
+	e := inbox.events[1]
+	if e.MessageID != 88 || e.Action.Value != "math" || e.Action.MenuID != "menu" {
+		t.Fatal(e)
+	}
+	if err := c.Send(ctx, e.Sender, app.Message{EditID: e.MessageID, Text: "Выберите предметы", Subjects: []string{"math"}, Actions: []app.Action{e.Action}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTelegramUsesSOCKS5(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	client, err := New("123:test", "socks5h://"+listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	targets := make(chan string, 2)
+	go func() {
+		defer close(targets)
+		for range 2 {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			target := readSOCKSTarget(conn)
+			_ = conn.Close()
+			targets <- target
+		}
+	}()
+	_, _, _ = client.poll(ctx, 0)
+	_ = client.Send(ctx, app.Address{ExternalID: 42}, app.Message{Text: "Проверка"})
+	for range 2 {
+		select {
+		case target := <-targets:
+			if target != "api.telegram.org:443" {
+				t.Fatalf("SOCKS target %q", target)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+}
+
+func readSOCKSTarget(conn net.Conn) string {
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	var greeting [3]byte
+	if _, err := io.ReadFull(conn, greeting[:]); err != nil || greeting != [3]byte{5, 1, 0} {
+		return ""
+	}
+	if _, err := conn.Write([]byte{5, 0}); err != nil {
+		return ""
+	}
+	var header [5]byte
+	if _, err := io.ReadFull(conn, header[:]); err != nil || header[3] != 3 {
+		return ""
+	}
+	size := int(header[4])
+	data := make([]byte, size+2)
+	if _, err := io.ReadFull(conn, data); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d", data[:size], int(data[size])*256+int(data[size+1]))
+}
